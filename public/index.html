@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>手勢簡報</title>
+  <link rel="stylesheet" href="/pdfjs/web/pdf_viewer.css">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header id="toolbar">
+    <form id="upload-form">
+      <input type="file" id="file" name="file" accept=".pdf,.pptx" required>
+      <button type="submit">上傳</button>
+    </form>
+    <span id="status"></span>
+    <span class="spacer"></span>
+    <button id="prev" title="上一頁（←）">◀</button>
+    <span id="page-num">– / –</span>
+    <button id="next" title="下一頁（→）">▶</button>
+  </header>
+  <main id="stage">
+    <div id="page">
+      <canvas id="canvas"></canvas>
+      <div id="annotations" class="annotationLayer"></div>
+    </div>
+  </main>
+  <script type="module" src="/player.js"></script>
+</body>
+</html>

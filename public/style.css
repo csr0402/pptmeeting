@@ -1,0 +1,16 @@
+:root { --bg: #1e1e1e; --bar: #2b2b2b; --fg: #eee; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, "Microsoft JhengHei", sans-serif; }
+body { display: flex; flex-direction: column; }
+
+#toolbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bar); flex-wrap: wrap; }
+#toolbar .spacer { flex: 1; }
+#toolbar button { padding: 4px 12px; font-size: 15px; cursor: pointer; }
+#status { font-size: 14px; opacity: .8; }
+#page-num { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
+
+#stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+#page { position: relative; box-shadow: 0 4px 24px #000a; }
+#page:not(.loaded) { display: none; }
+#canvas { display: block; }
+#annotations { position: absolute; inset: 0; }

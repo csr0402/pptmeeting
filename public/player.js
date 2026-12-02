@@ -1,0 +1,125 @@
+// 簡報播放器：PDF.js 顯示、連結層、翻頁。
+// 所有翻頁都經過 goToPage(page, source)；第二階段在這裡送出 slide-change。
+import * as pdfjsLib from '/pdfjs/build/pdf.mjs';
+
+globalThis.pdfjsLib = pdfjsLib; // pdf_viewer.mjs 需要
+const { PDFLinkService, LinkTarget, EventBus } = await import('/pdfjs/web/pdf_viewer.mjs');
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/build/pdf.worker.mjs';
+
+const $ = (id) => document.getElementById(id);
+const stage = $('stage'), pageEl = $('page'), canvas = $('canvas'), annotDiv = $('annotations');
+
+const state = { deckId: null, pdf: null, meta: null, page: 1 };
+
+// 外部連結開新分頁；內部連結（跳到第 N 頁）也走 goToPage
+const linkService = new PDFLinkService({ eventBus: new EventBus(), externalLinkTarget: LinkTarget.BLANK });
+linkService.setViewer({
+  get currentPageNumber() { return state.page; },
+  set currentPageNumber(n) { goToPage(n, 'key'); },
+  scrollPageIntoView: ({ pageNumber }) => goToPage(pageNumber, 'key'),
+  pageLabelToPageNumber: () => null,
+  pagesRotation: 0,
+  isInPresentationMode: false,
+});
+
+export async function loadDeck(deckId) {
+  const [pdf, meta] = await Promise.all([
+    pdfjsLib.getDocument({
+      url: `/decks/${deckId}/deck.pdf`,
+      cMapUrl: '/pdfjs/cmaps/', cMapPacked: true, // 中文字型的 PDF 需要
+      standardFontDataUrl: '/pdfjs/standard_fonts/',
+    }).promise,
+    fetch(`/decks/${deckId}/meta.json`).then((r) => r.json()),
+  ]);
+  state.pdf?.destroy();
+  Object.assign(state, { deckId, pdf, meta, page: 1 });
+  linkService.setDocument(pdf);
+  await render();
+}
+
+/** 唯一的翻頁入口。source: "gesture" | "key" */
+export function goToPage(page, source) {
+  if (!state.pdf) return;
+  page = Math.min(Math.max(1, page), state.pdf.numPages);
+  if (page === state.page) return;
+  state.page = page;
+  render();
+  document.dispatchEvent(new CustomEvent('slide-change', { detail: { page, source } }));
+}
+
+let renderTask = null;
+let renderSeq = 0;
+async function render() {
+  const seq = ++renderSeq;
+  const page = await state.pdf.getPage(state.page);
+  if (seq !== renderSeq) return; // 已有更新的翻頁
+
+  const base = page.getViewport({ scale: 1 });
+  const scale = Math.min(stage.clientWidth / base.width, stage.clientHeight / base.height) * 0.98;
+  const viewport = page.getViewport({ scale });
+  const dpr = window.devicePixelRatio || 1;
+
+  renderTask?.cancel();
+  canvas.width = Math.floor(viewport.width * dpr);
+  canvas.height = Math.floor(viewport.height * dpr);
+  canvas.style.width = `${Math.floor(viewport.width)}px`;
+  canvas.style.height = `${Math.floor(viewport.height)}px`;
+  pageEl.style.setProperty('--total-scale-factor', scale);
+  pageEl.style.setProperty('--scale-factor', scale);
+
+  renderTask = page.render({
+    canvasContext: canvas.getContext('2d'),
+    viewport,
+    transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
+  });
+  try { await renderTask.promise; } catch (e) { if (e.name !== 'RenderingCancelledException') throw e; return; }
+  if (seq !== renderSeq) return;
+
+  annotDiv.replaceChildren();
+  const layer = new pdfjsLib.AnnotationLayer({
+    div: annotDiv, page, viewport: viewport.clone({ dontFlip: true }), linkService,
+    accessibilityManager: null, annotationCanvasMap: null, annotationEditorUIManager: null, structTreeLayer: null,
+  });
+  await layer.render({ annotations: await page.getAnnotations(), renderForms: false, enableScripting: false });
+
+  pageEl.classList.add('loaded');
+  $('page-num').textContent = `${state.page} / ${state.pdf.numPages}`;
+}
+
+// --- 介面：上傳、按鈕、方向鍵（手勢的備援，FR-08）---
+$('upload-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const status = $('status');
+  const fd = new FormData(e.target);
+  status.textContent = '上傳與處理中…';
+  try {
+    const res = await fetch('/api/deck', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    await loadDeck(data.deckId);
+    status.textContent = `完成：${data.pageCount} 頁`;
+    history.replaceState(null, '', `?deck=${data.deckId}`);
+  } catch (err) {
+    status.textContent = `錯誤：${err.message}`;
+  }
+});
+
+$('prev').addEventListener('click', () => goToPage(state.page - 1, 'key'));
+$('next').addEventListener('click', () => goToPage(state.page + 1, 'key'));
+document.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(e.key)) goToPage(state.page + 1, 'key');
+  else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) goToPage(state.page - 1, 'key');
+  else return;
+  e.preventDefault();
+});
+
+let resizeTimer;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => state.pdf && render(), 150);
+});
+
+// 重新整理後保留目前簡報
+const deckParam = new URLSearchParams(location.search).get('deck');
+if (deckParam && /^[0-9a-f]{16}$/.test(deckParam)) loadDeck(deckParam).catch(() => {});
