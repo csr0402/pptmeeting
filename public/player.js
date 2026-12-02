@@ -43,6 +43,7 @@ export function goToPage(page, source) {
   page = Math.min(Math.max(1, page), state.pdf.numPages);
   if (page === state.page) return;
   state.page = page;
+  clearVideos(); // 立刻停掉舊頁的影片，不等新頁畫完
   render();
   document.dispatchEvent(new CustomEvent('slide-change', { detail: { page, source } }));
 }
@@ -82,8 +83,73 @@ async function render() {
   });
   await layer.render({ annotations: await page.getAnnotations(), renderForms: false, enableScripting: false });
 
+  if (videosEl.dataset.page !== String(state.page)) renderVideos(); // resize 時不重建，播放不中斷
   pageEl.classList.add('loaded');
   $('page-num').textContent = `${state.page} / ${state.pdf.numPages}`;
+}
+
+// --- 影片疊加（FR-17）。播放狀態只經過 setVideoState / onVideoEvent 兩處 ---
+const videosEl = $('videos');
+
+function clearVideos() {
+  videosEl.querySelectorAll('video').forEach((v) => v.pause());
+  videosEl.replaceChildren();
+  delete videosEl.dataset.page;
+}
+
+function toEmbedUrl(url) {
+  const u = new URL(url);
+  const yt = u.hostname.includes('youtu.be') ? u.pathname.slice(1)
+    : u.hostname.includes('youtube.com') && u.searchParams.get('v');
+  return yt ? `https://www.youtube.com/embed/${yt}` : url;
+}
+
+function renderVideos() {
+  clearVideos();
+  videosEl.dataset.page = state.page;
+  const videos = state.meta?.pages[state.page - 1]?.videos ?? [];
+  videos.forEach((v, i) => {
+    let el;
+    if (/^https?:/i.test(v.src)) {
+      el = document.createElement('iframe');
+      el.src = toEmbedUrl(v.src);
+      el.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+      el.allowFullscreen = true;
+    } else {
+      el = document.createElement('video');
+      el.src = `/decks/${state.deckId}/${v.src}`;
+      el.controls = true;
+      el.preload = 'metadata';
+      el.dataset.index = i;
+      for (const t of ['play', 'pause', 'seeked']) el.addEventListener(t, onVideoEvent);
+      el.addEventListener('error', () => {
+        const msg = document.createElement('div');
+        msg.className = 'video-error';
+        msg.textContent = `瀏覽器無法播放此影片格式（${v.src.split('.').pop()}）`;
+        msg.style.cssText = el.style.cssText;
+        el.replaceWith(msg);
+      });
+    }
+    Object.assign(el.style, { left: `${v.x * 100}%`, top: `${v.y * 100}%`, width: `${v.w * 100}%`, height: `${v.h * 100}%` });
+    videosEl.append(el);
+  });
+}
+
+// 本機操作影片 → 發出 video-state（第二階段轉送給與會者）
+function onVideoEvent(e) {
+  const v = e.target;
+  document.dispatchEvent(new CustomEvent('video-state', {
+    detail: { page: state.page, videoIndex: Number(v.dataset.index), playing: !v.paused, time: v.currentTime },
+  }));
+}
+
+/** 套用遠端的影片狀態（第二階段收到 video-state 時呼叫） */
+export function setVideoState({ page, videoIndex, playing, time }) {
+  if (page !== state.page) return;
+  const v = videosEl.querySelector(`video[data-index="${videoIndex}"]`);
+  if (!v) return;
+  if (Math.abs(v.currentTime - time) > 0.5) v.currentTime = time;
+  playing ? v.play().catch(() => {}) : v.pause();
 }
 
 // --- 介面：上傳、按鈕、方向鍵（手勢的備援，FR-08）---

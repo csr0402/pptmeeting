@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import config from './config.js';
 import { convertToPdf } from './lib/soffice.js';
+import { parsePptx } from './lib/pptx.js';
 
 const app = express();
 const upload = multer({
@@ -52,7 +53,12 @@ app.post('/api/deck', upload.single('file'), async (req, res) => {
     await fs.mkdir(dir, { recursive: true });
     const ext = path.extname(req.file.originalname).toLowerCase();
     let pdfBuf = req.file.buffer;
+    let meta = null;
     if (ext === '.pptx') {
+      meta = await parsePptx(req.file.buffer, path.join(dir, 'media')).catch((e) => {
+        console.warn('pptx 解析失敗，影片與轉場略過：', e.message);
+        return null;
+      });
       // 保留原檔：里程碑 3、7 要從裡面讀影片與轉場
       const src = path.join(dir, 'source.pptx');
       await fs.writeFile(src, req.file.buffer);
@@ -66,7 +72,11 @@ app.post('/api/deck', upload.single('file'), async (req, res) => {
     }
     await fs.writeFile(path.join(dir, 'deck.pdf'), pdfBuf);
     // PDF 沒有轉場與影片：transition null = 播放器一律淡入
-    const meta = { pages: Array.from({ length: pageCount }, () => ({ transition: null, videos: [] })) };
+    const empty = () => ({ transition: null, videos: [] });
+    if (meta && meta.pages.length !== pageCount) {
+      console.warn(`meta 頁數 ${meta.pages.length} ≠ PDF 頁數 ${pageCount}，以 PDF 為準`);
+    }
+    meta = { pages: Array.from({ length: pageCount }, (_, i) => meta?.pages[i] ?? empty()) };
     await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
     res.json({ deckId, pageCount });
   } catch (e) {

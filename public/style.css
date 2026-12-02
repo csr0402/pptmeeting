@@ -14,3 +14,6 @@ body { display: flex; flex-direction: column; }
 #page:not(.loaded) { display: none; }
 #canvas { display: block; }
 #annotations { position: absolute; inset: 0; }
+#videos { position: absolute; inset: 0; pointer-events: none; }
+#videos > * { position: absolute; pointer-events: auto; border: 0; background: #000; object-fit: contain; }
+#videos .video-error { display: grid; place-items: center; color: #fff; font-size: 14px; padding: 8px; text-align: center; }
