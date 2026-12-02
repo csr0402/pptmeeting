@@ -16,6 +16,7 @@
     <span id="status"></span>
     <span class="spacer"></span>
     <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
+    <button id="debug-toggle" aria-pressed="false">除錯</button>
     <button id="prev" title="上一頁（←）">◀</button>
     <span id="page-num">– / –</span>
     <button id="next" title="下一頁（→）">▶</button>
@@ -37,7 +38,25 @@
     <div id="cam-label"></div>
     <div id="cam-swipe"></div>
   </aside>
+  <aside id="debug" hidden>
+    <pre id="dbg-live">（開啟手勢模式後顯示）</pre>
+    <label>標籤（數字鍵 0～5，- 取消）<select id="dbg-label"></select></label>
+    <div class="row">
+      <button id="dbg-rec">● 開始記錄（R）</button>
+      <button id="dbg-export">匯出 CSV</button>
+      <button id="dbg-clear">清除</button>
+    </div>
+    <div id="dbg-stats"></div>
+    <fieldset>
+      <legend>影片檔輸入（取代攝影機）</legend>
+      <input type="file" id="dbg-file" accept="video/*">
+      <label><input type="checkbox" id="dbg-autorec" checked> 自動記錄，處理完自動停止</label>
+      <label><input type="checkbox" id="dbg-mirrored"> 影片是鏡像畫面</label>
+      <label>逐幀取樣 <input type="number" id="dbg-fps" value="30" min="1" max="120" style="width:4em"> 幀／秒</label>
+    </fieldset>
+  </aside>
   <script type="module" src="/player.js"></script>
   <script type="module" src="/gesture.js"></script>
+  <script type="module" src="/debug.js"></script>
 </body>
 </html>

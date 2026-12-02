@@ -13,6 +13,8 @@ export const CONFIG = {
   minHandPresenceConfidence: 0.5,
   minTrackingConfidence: 0.5,
   camera: { width: 640, height: 480 },
+  fileFps: 30,                  // 影片檔逐幀辨識的取樣率（每秒幾幀），通常等於錄影幀率
+  fileMirrored: false,          // 影片檔是否已經是鏡像畫面（多數錄影程式存的是未鏡像）
 
   // 防誤觸（規格書第 6 節）— 里程碑 5 使用
   minConfidence: 0.8,           // 靜態手勢信心值門檻（規格書）
@@ -68,68 +70,126 @@ async function createRecognizer() {
   }
 }
 
-export async function startGesture() {
-  if (running || video.srcObject) return;
+let source = 'camera'; // 'camera' 或影片檔名
+let starting = false;
+
+/** 開啟手勢模式。file：用影片檔取代攝影機（T-03 自錄測試影片逐幀辨識） */
+export async function startGesture(file) {
+  if (starting) return;
+  if (running) stopGesture();
+  starting = true;
   document.body.classList.add('gesture-on');
   toggleBtn.setAttribute('aria-pressed', 'true');
   try {
-    label.textContent = '開啟攝影機…';
-    video.srcObject = await navigator.mediaDevices.getUserMedia({
-      video: { width: CONFIG.camera.width, height: CONFIG.camera.height }, audio: false,
-    });
-    await video.play();
+    // 先載入模型再開始播放，影片檔才不會漏掉開頭的幀
     if (!recognizer) {
       label.textContent = '載入手勢模型…';
       recognizer = await createRecognizer();
     }
+    if (file) {
+      source = file.name;
+      video.src = URL.createObjectURL(file);
+    } else {
+      source = 'camera';
+      label.textContent = '開啟攝影機…';
+      video.srcObject = await navigator.mediaDevices.getUserMedia({
+        video: { width: CONFIG.camera.width, height: CONFIG.camera.height }, audio: false,
+      });
+    }
+    if (file) await new Promise((ok, fail) => { video.onloadeddata = ok; video.onerror = () => fail(new Error('無法讀取影片檔')); });
+    else await video.play();
   } catch (e) {
+    starting = false;
     stopGesture(`無法啟動：${e.message}`);
     return;
   }
+  starting = false;
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
   rules = createRules(CONFIG); // 每次開啟都從鎖定開始
   showLock(true);
+  fps = 0;
+  lastFrameAt = 0;
+  lastTs = -1;
   running = true;
-  video.requestVideoFrameCallback(onFrame);
+  document.dispatchEvent(new CustomEvent('gesture-started', { detail: { source } }));
+  if (file) stepFile();
+  else video.requestVideoFrameCallback((now) => onCameraFrame(now));
+}
+
+function onCameraFrame(now) {
+  if (!running) return;
+  processFrame(now, null);
+  video.requestVideoFrameCallback(onCameraFrame);
+}
+
+/**
+ * 影片檔：逐幀定位後辨識，不受電腦速度影響、不漏幀（T-03）。
+ * 規則用影片時間軸計時，結果與即時播放一致。
+ */
+async function stepFile() {
+  const dt = 1 / CONFIG.fileFps;
+  for (let mt = 0; running && mt < video.duration; mt += dt) {
+    video.currentTime = mt;
+    await new Promise((r) => video.addEventListener('seeked', r, { once: true }));
+    if (!running) return;
+    processFrame(mt * 1000, mt);
+    await new Promise((r) => setTimeout(r)); // 讓畫面有機會更新
+  }
+  if (running) stopGesture();
 }
 
 /** 關閉手勢模式；有 errorMsg 時小視窗留著顯示錯誤 */
 export function stopGesture(errorMsg) {
+  const wasRunning = running;
   running = false;
   video.srcObject?.getTracks().forEach((t) => t.stop());
   video.srcObject = null;
+  if (video.src) {
+    URL.revokeObjectURL(video.src);
+    video.removeAttribute('src');
+    video.load();
+  }
   ctx.clearRect(0, 0, canvas.width, canvas.height);
   document.body.classList.toggle('gesture-on', Boolean(errorMsg));
   toggleBtn.setAttribute('aria-pressed', 'false');
   label.textContent = errorMsg ?? '';
+  if (wasRunning) document.dispatchEvent(new CustomEvent('gesture-stopped', { detail: { source } }));
 }
 
-function onFrame(now) {
-  if (!running) return;
-  const ts = Math.max(now, lastTs + 1); // MediaPipe 要求時間戳遞增
+/** t：規則用的時間（攝影機 = performance.now，影片檔 = 影片時間）；mediaTime：影片秒數或 null */
+function processFrame(t, mediaTime) {
+  const ts = Math.max(t, lastTs + 1); // MediaPipe 要求時間戳遞增
   lastTs = ts;
+  const t0 = performance.now();
   const result = recognizer.recognizeForVideo(video, ts);
+  const inferMs = performance.now() - t0;
 
-  // FPS：指數移動平均
+  // FPS：實際處理的幀率（牆上時間），指數移動平均
+  const now = performance.now();
   if (lastFrameAt) fps = fps ? fps * 0.9 + (1000 / (now - lastFrameAt)) * 0.1 : 1000 / (now - lastFrameAt);
   lastFrameAt = now;
 
-  const hand = result.landmarks[0];
+  const shown = result.landmarks[0];
+  // 影片檔若錄成鏡像，座標翻回來，方向判斷才正確（畫骨架仍用原座標）
+  const hand = shown && source !== 'camera' && CONFIG.fileMirrored ? shown.map((p) => ({ ...p, x: 1 - p.x })) : shown;
   const top = result.gestures[0]?.[0]; // { categoryName, score }
   const frame = {
-    t: now,
+    t,
+    source,
+    mediaTime,
     gesture: hand ? top?.categoryName ?? 'None' : null, // null = 沒偵測到手
     score: top?.score ?? 0,
     wrist: hand ? { x: hand[0].x, y: hand[0].y } : null, // 原始座標（未鏡像）
     indexTip: hand ? { x: hand[8].x, y: hand[8].y } : null,
     tilt: hand ? handTilt(hand) : null,
     fps,
+    inferMs,
   };
-  const { action, locked, holdProgress, swipe } = rules.update(frame);
-  Object.assign(frame, { action, locked });
+  const { action, locked, stable, holdProgress, swipe } = rules.update(frame);
+  Object.assign(frame, { action, locked, stable });
 
-  draw(hand);
+  draw(shown);
   label.textContent = frame.gesture
     ? `${frame.gesture}  ${(frame.score * 100).toFixed(0)}%  ·  傾斜 ${frame.tilt.toFixed(0)}°  ·  ${fps.toFixed(0)} FPS`
     : `沒偵測到手  ·  ${fps.toFixed(0)} FPS`;
@@ -144,8 +204,6 @@ function onFrame(now) {
     document.dispatchEvent(new CustomEvent('gesture-action', { detail: { action } }));
   }
   document.dispatchEvent(new CustomEvent('gesture-frame', { detail: frame }));
-
-  video.requestVideoFrameCallback(onFrame);
 }
 
 /**

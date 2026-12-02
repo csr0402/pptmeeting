@@ -34,4 +34,16 @@ body:not(.gesture-on) #cam { display: none; }
   text-shadow: 0 2px 6px #000; opacity: 0; transition: opacity .2s; pointer-events: none; }
 #cam-action.show { opacity: 1; }
 
+/* 除錯面板 */
+#debug-toggle[aria-pressed="true"] { background: #1565c0; color: #fff; }
+#debug { position: fixed; left: 16px; bottom: 16px; width: 330px; padding: 10px 12px; background: #000d; border-radius: 8px;
+  font-size: 13px; display: flex; flex-direction: column; gap: 8px; z-index: 10; outline: 3px solid transparent; }
+#debug[hidden] { display: none; }
+#debug.recording { outline-color: #e53935; }
+#debug pre { margin: 0; font: 13px/1.5 ui-monospace, Consolas, "Microsoft JhengHei", monospace; white-space: pre-wrap; }
+#debug .row { display: flex; gap: 6px; }
+#debug fieldset { border: 1px solid #555; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+#debug label { display: flex; gap: 6px; align-items: center; }
+#dbg-stats { font-variant-numeric: tabular-nums; opacity: .85; }
+
 #videos .video-error { display: grid; place-items: center; color: #fff; font-size: 14px; padding: 8px; text-align: center; }
