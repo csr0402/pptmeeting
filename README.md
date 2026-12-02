@@ -14,6 +14,8 @@
    ```
 4. 用 Chrome 或 Edge 開 http://localhost:3000/
 
+.pptx 上傳後由 LibreOffice 轉成 PDF，30 頁約 10 秒。隱藏投影片不會出現在 PDF。測試檔見 [samples/README.md](samples/README.md)。
+
 ## 設定
 - `config.js`：port、soffice 路徑、上傳上限（50 MB）
 - 上傳的簡報存在 `decks/<deckId>/`，網址帶 `?deck=<deckId>` 可直接重開

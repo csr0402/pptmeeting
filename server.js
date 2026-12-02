@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import config from './config.js';
+import { convertToPdf } from './lib/soffice.js';
 
 const app = express();
 const upload = multer({
@@ -50,9 +51,14 @@ app.post('/api/deck', upload.single('file'), async (req, res) => {
   try {
     await fs.mkdir(dir, { recursive: true });
     const ext = path.extname(req.file.originalname).toLowerCase();
-    if (ext !== '.pdf') return res.status(501).json({ error: '.pptx 轉檔在里程碑 2 實作' });
-
-    const pdfBuf = req.file.buffer;
+    let pdfBuf = req.file.buffer;
+    if (ext === '.pptx') {
+      // 保留原檔：里程碑 3、7 要從裡面讀影片與轉場
+      const src = path.join(dir, 'source.pptx');
+      await fs.writeFile(src, req.file.buffer);
+      pdfBuf = await fs.readFile(await convertToPdf(src));
+      await fs.rm(path.join(dir, 'source.pdf'));
+    }
     const pageCount = await countPages(pdfBuf).catch(() => null);
     if (!pageCount) {
       await fs.rm(dir, { recursive: true, force: true });

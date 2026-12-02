@@ -91,7 +91,7 @@ $('upload-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const status = $('status');
   const fd = new FormData(e.target);
-  status.textContent = '上傳與處理中…';
+  status.textContent = /\.pptx$/i.test(fd.get('file').name) ? '上傳並轉檔中（約 10～30 秒）…' : '上傳中…';
   try {
     const res = await fetch('/api/deck', { method: 'POST', body: fd });
     const data = await res.json();
