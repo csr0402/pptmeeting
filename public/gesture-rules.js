@@ -29,19 +29,20 @@ export function createRules(cfg) {
     return action;
   }
 
-  function detectSwipe(t, x) {
+  function detectSwipe(t, x, y) {
     if (s.trail.length < 2) return null;
     const palmRatio = s.trail.filter((p) => p.palm).length / s.trail.length;
     if (palmRatio < cfg.swipePalmRatio) return null;
-    // 找時間窗內位移最大、且在 swipeMaxMs 內完成的起點
-    let best = 0;
+    // 找 swipeMaxMs 內水平位移最大的起點
+    let best = null;
     for (const p of s.trail) {
       if (t - p.t > cfg.swipeMaxMs) continue;
-      const dx = x - p.x;
-      if (Math.abs(dx) > Math.abs(best)) best = dx;
+      if (!best || Math.abs(x - p.x) > Math.abs(x - best.x)) best = p;
     }
-    if (Math.abs(best) < cfg.swipeMinDistance) return null;
-    return best < 0 ? 'next' : 'prev';
+    const dx = x - best.x, dy = y - best.y;
+    if (Math.abs(dx) < cfg.swipeMinDistance) return null;
+    if (Math.abs(dx) < cfg.swipeMinHorizontal * Math.abs(dy)) return null; // 斜向（例如放下手臂）不算
+    return dx < 0 ? 'next' : 'prev';
   }
 
   /**
@@ -68,11 +69,11 @@ export function createRules(cfg) {
     if (s.run.n >= cfg.stableFrames) s.stable = g;
 
     // 揮手軌跡：只看手掌張開的幀佔比
-    s.trail.push({ t, x: wrist.x, palm: g === 'Open_Palm' });
+    s.trail.push({ t, x: wrist.x, y: wrist.y, palm: g === 'Open_Palm' });
     while (s.trail.length && t - s.trail[0].t > cfg.swipeWindowMs) s.trail.shift();
 
     if (!action && !s.locked && t >= s.cooldownUntil) {
-      const swipe = detectSwipe(t, wrist.x);
+      const swipe = detectSwipe(t, wrist.x, wrist.y);
       if (swipe) {
         action = act(swipe, t);
         s.trail = [];

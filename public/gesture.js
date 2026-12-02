@@ -27,7 +27,9 @@ export const CONFIG = {
   swipeWindowMs: 500,           // 記錄最近多久的手腕軌跡
   swipeMinDistance: 0.25,       // 位移至少畫面寬的幾成
   swipeMaxMs: 400,              // 從起點到終點最多幾毫秒（「速度夠快」）
-  swipePalmRatio: 0.6,          // 時間窗內至少幾成的幀是 Open_Palm
+  swipePalmRatio: 0,            // 時間窗內至少幾成的幀是 Open_Palm。0 = 解鎖後只看移動方向
+                                //（揮動時手掌會轉向、信心值掉，規格書的「手掌張開才判斷」實測太難觸發）
+  swipeMinHorizontal: 2,        // 水平位移至少是垂直位移的幾倍，擋掉斜向放下手臂
 };
 
 const $ = (id) => document.getElementById(id);

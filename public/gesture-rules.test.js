@@ -6,26 +6,27 @@ import { createRules } from './gesture-rules.js';
 const CFG = {
   minConfidence: 0.8, palmMinConfidence: 0.6, stableFrames: 5, cooldownMs: 800, autoLockMs: 10_000,
   palmHoldMs: 1000, palmHoldMaxMove: 0.05,
-  swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0.6,
+  swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0, swipeMinHorizontal: 2,
 };
 const DT = 1000 / 30;
 
 /** 餵 n 幀，wrist.x 從 x0 線性移到 x1，回傳觸發過的動作 */
-function feed(r, clock, { n, gesture = 'Open_Palm', score = 0.95, x0 = 0.5, x1 = x0, hand = true }) {
+function feed(r, clock, { n, gesture = 'Open_Palm', score = 0.95, x0 = 0.5, x1 = x0, y0 = 0.5, y1 = y0, hand = true }) {
   const actions = [];
   for (let i = 0; i < n; i++) {
     clock.t += DT;
-    const x = x0 + ((x1 - x0) * i) / Math.max(1, n - 1);
+    const k = i / Math.max(1, n - 1);
+    const x = x0 + (x1 - x0) * k, y = y0 + (y1 - y0) * k;
     const out = r.update(hand
-      ? { t: clock.t, gesture, score, wrist: { x, y: 0.5 } }
+      ? { t: clock.t, gesture, score, wrist: { x, y } }
       : { t: clock.t, gesture: null, score: 0, wrist: null });
     if (out.action) actions.push(out.action);
   }
   return actions;
 }
 
-function unlocked() {
-  const r = createRules(CFG), clock = { t: 0 };
+function unlocked(cfg = CFG) {
+  const r = createRules(cfg), clock = { t: 0 };
   assert.deepEqual(feed(r, clock, { n: 40 }), ['unlock']); // 停留 1 秒以上
   feed(r, clock, { n: 5, hand: false });                    // 放下手
   clock.t += CFG.cooldownMs;                                // 等解鎖後的冷卻結束
@@ -88,15 +89,25 @@ test('冷卻 800 ms 內不會翻第二頁', () => {
   assert.deepEqual(feed(r, clock, { n: 6, x0: 0.6, x1: 0.2 }), []); // 緊接著再揮（< 800 ms）
 });
 
-test('位移不足、太慢、信心值低、沒張開手掌都不算揮手', () => {
+test('位移不足、太慢、斜向都不算揮手', () => {
   const { r, clock } = unlocked();
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.6, x1: 0.45 }), [], '位移只有 15%');
   feed(r, clock, { n: 5, hand: false });
   assert.deepEqual(feed(r, clock, { n: 30, x0: 0.8, x1: 0.4 }), [], '1 秒才移 40%，太慢');
   feed(r, clock, { n: 5, hand: false });
-  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, score: 0.5 }), [], '信心值 0.5');
-  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.7, x1: 0.4, y0: 0.3, y1: 0.8 }), [], '斜向放下手臂');
+});
+
+test('解鎖後只看方向：揮動中手掌轉向（None、低信心值）照樣翻頁', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'None', score: 0.4 }), ['next']);
+});
+
+test('swipePalmRatio > 0 時恢復規格書的「手掌張開才判斷」', () => {
+  const { r, clock } = unlocked({ ...CFG, swipePalmRatio: 0.6 });
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'Closed_Fist' }), [], '握拳擺手');
+  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4 }), ['next']);
 });
 
 test('10 秒沒動作自動鎖回', () => {
