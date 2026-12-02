@@ -34,7 +34,7 @@ export const CONFIG = {
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam-video'), canvas = $('cam-canvas'), label = $('cam-label'), toggleBtn = $('gesture-toggle');
-const cam = $('cam'), holdBar = $('cam-hold'), actionEl = $('cam-action');
+const cam = $('cam'), holdBar = $('cam-hold'), actionEl = $('cam-action'), swipeEl = $('cam-swipe');
 const ctx = canvas.getContext('2d');
 const drawer = new DrawingUtils(ctx);
 
@@ -119,13 +119,17 @@ function onFrame(now) {
     indexTip: hand ? { x: hand[8].x, y: hand[8].y } : null,
     fps,
   };
-  const { action, locked, holdProgress } = rules.update(frame);
+  const { action, locked, holdProgress, swipe } = rules.update(frame);
   Object.assign(frame, { action, locked });
 
   draw(hand);
   label.textContent = frame.gesture
     ? `${frame.gesture}  ${(frame.score * 100).toFixed(0)}%  ·  ${fps.toFixed(0)} FPS`
     : `沒偵測到手  ·  ${fps.toFixed(0)} FPS`;
+  // 揮手診斷：最近 1.5 秒最大的一次水平移動與沒觸發的原因
+  swipeEl.textContent = swipe
+    ? `揮手 Δx ${swipe.dx.toFixed(2)}／${CONFIG.swipeMinDistance}  Δy ${swipe.dy.toFixed(2)}  ${Math.round(swipe.ms)} ms  ${swipe.reason}`
+    : '';
   holdBar.style.width = `${holdProgress * 100}%`;
   if (action) {
     showLock(locked);

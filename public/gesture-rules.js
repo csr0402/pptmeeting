@@ -29,20 +29,23 @@ export function createRules(cfg) {
     return action;
   }
 
+  /** 回傳 { action, dx, dy, ms, reason }：時間窗內水平位移最大的候選，以及沒觸發的原因（除錯用） */
   function detectSwipe(t, x, y) {
-    if (s.trail.length < 2) return null;
+    const farthest = (pts) => pts.reduce((b, p) => (!b || Math.abs(x - p.x) > Math.abs(x - b.x) ? p : b), null);
+    const fast = farthest(s.trail.filter((p) => t - p.t <= cfg.swipeMaxMs)); // 判斷用：swipeMaxMs 內的起點
+    const any = farthest(s.trail);                                           // 說明用：整個時間窗
+    const best = Math.abs(x - fast.x) >= cfg.swipeMinDistance ? fast : any;
+    const dx = x - best.x, dy = y - best.y, ms = t - best.t;
+    const r = { action: null, dx, dy, ms, reason: null };
     const palmRatio = s.trail.filter((p) => p.palm).length / s.trail.length;
-    if (palmRatio < cfg.swipePalmRatio) return null;
-    // 找 swipeMaxMs 內水平位移最大的起點
-    let best = null;
-    for (const p of s.trail) {
-      if (t - p.t > cfg.swipeMaxMs) continue;
-      if (!best || Math.abs(x - p.x) > Math.abs(x - best.x)) best = p;
-    }
-    const dx = x - best.x, dy = y - best.y;
-    if (Math.abs(dx) < cfg.swipeMinDistance) return null;
-    if (Math.abs(dx) < cfg.swipeMinHorizontal * Math.abs(dy)) return null; // 斜向（例如放下手臂）不算
-    return dx < 0 ? 'next' : 'prev';
+    if (Math.abs(dx) < cfg.swipeMinDistance) r.reason = '距離不足';
+    else if (best !== fast) r.reason = '太慢';
+    else if (Math.abs(dx) < cfg.swipeMinHorizontal * Math.abs(dy)) r.reason = '太斜'; // 例如放下手臂
+    else if (palmRatio < cfg.swipePalmRatio) r.reason = '手掌沒張開';
+    else if (s.locked) r.reason = '鎖定中';
+    else if (t < s.cooldownUntil) r.reason = '冷卻中';
+    else r.action = dx < 0 ? 'next' : 'prev';
+    return r;
   }
 
   /**
@@ -59,7 +62,8 @@ export function createRules(cfg) {
 
     if (!gesture || !wrist) { // 沒偵測到手：清空狀態
       reset();
-      return { action, locked: s.locked, stable: null, holdProgress: 0 };
+      if (s.peak && s.peak.reason !== '觸發' && !s.peak.lost) s.peak = { ...s.peak, lost: true, reason: `${s.peak.reason}，之後手消失` };
+      return { action, locked: s.locked, stable: null, holdProgress: 0, swipe: s.peak };
     }
 
     // 靜態手勢：信心值門檻 + 連續幀數。Open_Palm 另有較低門檻（停留 1 秒、揮手位移本身已防誤觸）
@@ -72,14 +76,15 @@ export function createRules(cfg) {
     s.trail.push({ t, x: wrist.x, y: wrist.y, palm: g === 'Open_Palm' });
     while (s.trail.length && t - s.trail[0].t > cfg.swipeWindowMs) s.trail.shift();
 
-    if (!action && !s.locked && t >= s.cooldownUntil) {
-      const swipe = detectSwipe(t, wrist.x, wrist.y);
-      if (swipe) {
-        action = act(swipe, t);
-        s.trail = [];
-        // 揮完手停在半空不應被當成「停留切換鎖定」：要放下手或換手勢後才重新計時
-        s.hold = { t, x: wrist.x, y: wrist.y, fired: true };
-      }
+    const sw = detectSwipe(t, wrist.x, wrist.y);
+    // 保留最近 1.5 秒內最大的一次嘗試，讓人看得到數字
+    if (!s.peak || t - s.peak.t > 1500 || Math.abs(sw.dx) >= Math.abs(s.peak.dx)) s.peak = { ...sw, t };
+    if (!action && sw.action) {
+      action = act(sw.action, t);
+      s.peak = { ...sw, t, reason: '觸發' };
+      s.trail = [];
+      // 揮完手停在半空不應被當成「停留切換鎖定」：要放下手或換手勢後才重新計時
+      s.hold = { t, x: wrist.x, y: wrist.y, fired: true };
     }
 
     // 張開手掌停留 → 切換鎖定。手移動超過範圍就重新計時；觸發一次後要換手勢或放下手才能再觸發
@@ -100,7 +105,7 @@ export function createRules(cfg) {
       s.hold = null;
     }
 
-    return { action, locked: s.locked, stable: s.stable, holdProgress };
+    return { action, locked: s.locked, stable: s.stable, holdProgress, swipe: s.peak };
   }
 
   return { update, get locked() { return s.locked; } };
