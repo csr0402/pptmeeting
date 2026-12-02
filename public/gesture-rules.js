@@ -14,6 +14,8 @@ export function createRules(cfg) {
     stable: null,            // 連續 stableFrames 幀確認過的手勢，直到另一個手勢被確認
     hold: null,              // 張開手掌停留 { t, x, y, fired }
     trail: [],               // 最近 swipeWindowMs 的手腕 { t, x, palm }
+    tiltRun: { dir: 0, n: 0 }, // 連續傾斜同一方向的幀數
+    tiltArmed: true,           // 扶正後才能再觸發傾斜翻頁
   };
 
   function reset() {
@@ -21,6 +23,8 @@ export function createRules(cfg) {
     s.stable = null;
     s.hold = null;
     s.trail = [];
+    s.tiltRun = { dir: 0, n: 0 };
+    s.tiltArmed = true;
   }
 
   function act(action, t) {
@@ -52,7 +56,7 @@ export function createRules(cfg) {
    * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
    * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | null
    */
-  function update({ t, gesture, score, wrist }) {
+  function update({ t, gesture, score, wrist, tilt = 0 }) {
     let action = null;
 
     if (!s.locked && t - s.lastActivity > cfg.autoLockMs) {
@@ -76,10 +80,21 @@ export function createRules(cfg) {
     s.trail.push({ t, x: wrist.x, y: wrist.y, palm: g === 'Open_Palm' });
     while (s.trail.length && t - s.trail[0].t > cfg.swipeWindowMs) s.trail.shift();
 
+    // 傾斜翻頁：張開手掌傾斜超過 tiltAngle 連續 stableFrames 幀；觸發後要扶正才能再觸發
+    const tilted = Math.abs(tilt) >= cfg.tiltAngle;
+    if (Math.abs(tilt) < cfg.tiltNeutral) s.tiltArmed = true;
+    const dir = palm && tilted ? Math.sign(tilt) : 0;
+    s.tiltRun = dir && dir === s.tiltRun.dir ? { dir, n: s.tiltRun.n + 1 } : { dir, n: dir ? 1 : 0 };
+    if (cfg.tiltEnabled && !action && !s.locked && t >= s.cooldownUntil && s.tiltArmed && s.tiltRun.n >= cfg.stableFrames) {
+      action = act(dir > 0 ? 'next' : 'prev', t);
+      s.tiltArmed = false;
+      s.hold = { t, x: wrist.x, y: wrist.y, fired: true }; // 扶正後停著不會被當成「停留切換鎖定」
+    }
+
     const sw = detectSwipe(t, wrist.x, wrist.y);
     // 保留最近 1.5 秒內最大的一次嘗試，讓人看得到數字
     if (!s.peak || t - s.peak.t > 1500 || Math.abs(sw.dx) >= Math.abs(s.peak.dx)) s.peak = { ...sw, t };
-    if (!action && sw.action) {
+    if (cfg.swipeEnabled && !action && sw.action) {
       action = act(sw.action, t);
       s.peak = { ...sw, t, reason: '觸發' };
       s.trail = [];
@@ -89,7 +104,9 @@ export function createRules(cfg) {
 
     // 張開手掌停留 → 切換鎖定。手移動超過範圍就重新計時；觸發一次後要換手勢或放下手才能再觸發
     let holdProgress = 0;
-    if (s.stable === 'Open_Palm') {
+    if (s.stable === 'Open_Palm' && tilted) {
+      if (s.hold && !s.hold.fired) s.hold = null; // 手傾斜時不累計停留時間
+    } else if (s.stable === 'Open_Palm') {
       const h = s.hold;
       const moved = h && Math.hypot(wrist.x - h.x, wrist.y - h.y) > cfg.palmHoldMaxMove;
       if (!h || (moved && !h.fired)) s.hold = { t, x: wrist.x, y: wrist.y, fired: false };

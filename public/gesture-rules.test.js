@@ -6,19 +6,20 @@ import { createRules } from './gesture-rules.js';
 const CFG = {
   minConfidence: 0.8, palmMinConfidence: 0.6, stableFrames: 5, cooldownMs: 800, autoLockMs: 10_000,
   palmHoldMs: 1000, palmHoldMaxMove: 0.05,
-  swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0, swipeMinHorizontal: 2,
+  swipeEnabled: true, swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0, swipeMinHorizontal: 2,
+  tiltEnabled: true, tiltAngle: 35, tiltNeutral: 15,
 };
 const DT = 1000 / 30;
 
 /** 餵 n 幀，wrist.x 從 x0 線性移到 x1，回傳觸發過的動作 */
-function feed(r, clock, { n, gesture = 'Open_Palm', score = 0.95, x0 = 0.5, x1 = x0, y0 = 0.5, y1 = y0, hand = true }) {
+function feed(r, clock, { n, gesture = 'Open_Palm', score = 0.95, x0 = 0.5, x1 = x0, y0 = 0.5, y1 = y0, tilt = 0, hand = true }) {
   const actions = [];
   for (let i = 0; i < n; i++) {
     clock.t += DT;
     const k = i / Math.max(1, n - 1);
     const x = x0 + (x1 - x0) * k, y = y0 + (y1 - y0) * k;
     const out = r.update(hand
-      ? { t: clock.t, gesture, score, wrist: { x, y } }
+      ? { t: clock.t, gesture, score, wrist: { x, y }, tilt }
       : { t: clock.t, gesture: null, score: 0, wrist: null });
     if (out.action) actions.push(out.action);
   }
@@ -92,6 +93,34 @@ test('揮完手停在半空不會鎖定；放下手再舉起停留才會鎖定',
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.4, x1: 0.8 }), ['prev'], '舉著手可以繼續揮');
   feed(r, clock, { n: 5, hand: false });
   assert.deepEqual(feed(r, clock, { n: 40, x0: 0.6 }), ['lock']);
+});
+
+test('傾斜翻頁：往右傾 → next；一直傾著只翻一次；扶正後再傾才會再翻；往左 → prev', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 60, tilt: 45 }), ['next'], '傾著 2 秒');
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 5 }), [], '扶正');
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 50 }), ['next']);
+  feed(r, clock, { n: 10, tilt: 0 });
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: -40 }), ['prev']);
+});
+
+test('傾斜翻頁：鎖定時不動作；沒張開手掌不算；傾角不夠不算', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  assert.deepEqual(feed(r, clock, { n: 30, tilt: 45 }), [], '鎖定中');
+  const u = unlocked();
+  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 45, gesture: 'Closed_Fist' }), [], '握拳傾斜');
+  feed(u.r, u.clock, { n: 5, hand: false });
+  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 25 }), [], '只傾 25°');
+});
+
+test('傾斜翻頁後扶正停住不會鎖定；傾斜時不累計停留時間', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['next']);
+  assert.deepEqual(feed(r, clock, { n: 90, tilt: 0 }), [], '扶正停 3 秒');
+  assert.equal(r.locked, false);
+  const r2 = createRules(CFG), c2 = { t: 0 };
+  assert.deepEqual(feed(r2, c2, { n: 60, tilt: 45 }), [], '鎖定時傾斜停 2 秒不會解鎖');
+  assert.deepEqual(feed(r2, c2, { n: 40, tilt: 20 }), ['unlock'], '自然的 20° 仍可解鎖');
 });
 
 test('冷卻 800 ms 內不會翻第二頁', () => {

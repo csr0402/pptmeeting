@@ -23,7 +23,13 @@ export const CONFIG = {
   palmHoldMs: 1000,             // 張開手掌停留多久切換鎖定
   palmHoldMaxMove: 0.05,        // 停留期間手腕可移動的範圍（畫面寬比例），超過就重算
 
-  // 揮手 — 里程碑 5 使用
+  // 傾斜翻頁：張開手掌往講者右邊傾斜 → 下一頁，往左 → 上一頁
+  tiltEnabled: true,
+  tiltAngle: 35,                // 傾斜超過幾度算數（連續 stableFrames 幀）
+  tiltNeutral: 15,              // 回到幾度以內算「扶正」，扶正後才能再觸發
+
+  // 揮手
+  swipeEnabled: true,
   swipeWindowMs: 500,           // 記錄最近多久的手腕軌跡
   swipeMinDistance: 0.25,       // 位移至少畫面寬的幾成
   swipeMaxMs: 400,              // 從起點到終點最多幾毫秒（「速度夠快」）
@@ -117,6 +123,7 @@ function onFrame(now) {
     score: top?.score ?? 0,
     wrist: hand ? { x: hand[0].x, y: hand[0].y } : null, // 原始座標（未鏡像）
     indexTip: hand ? { x: hand[8].x, y: hand[8].y } : null,
+    tilt: hand ? handTilt(hand) : null,
     fps,
   };
   const { action, locked, holdProgress, swipe } = rules.update(frame);
@@ -124,7 +131,7 @@ function onFrame(now) {
 
   draw(hand);
   label.textContent = frame.gesture
-    ? `${frame.gesture}  ${(frame.score * 100).toFixed(0)}%  ·  ${fps.toFixed(0)} FPS`
+    ? `${frame.gesture}  ${(frame.score * 100).toFixed(0)}%  ·  傾斜 ${frame.tilt.toFixed(0)}°  ·  ${fps.toFixed(0)} FPS`
     : `沒偵測到手  ·  ${fps.toFixed(0)} FPS`;
   // 揮手診斷：最近 1.5 秒最大的一次水平移動與沒觸發的原因
   swipeEl.textContent = swipe
@@ -139,6 +146,17 @@ function onFrame(now) {
   document.dispatchEvent(new CustomEvent('gesture-frame', { detail: frame }));
 
   video.requestVideoFrameCallback(onFrame);
+}
+
+/**
+ * 手掌傾斜角度（度）：手腕(0) → 中指根部(9) 與垂直向上的夾角。
+ * 正值 = 手指朝講者的右邊。原始畫面未鏡像，講者的右邊在畫面左側（x 變小）。
+ * x、y 是各自除以寬高的比例，要乘上長寬比才是真實角度。
+ */
+function handTilt(hand) {
+  const aspect = video.videoWidth / video.videoHeight || 4 / 3;
+  const vx = (hand[9].x - hand[0].x) * aspect, vy = hand[9].y - hand[0].y;
+  return (Math.atan2(-vx, -vy) * 180) / Math.PI;
 }
 
 function draw(hand) {
