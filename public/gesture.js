@@ -2,6 +2,7 @@
 // 影像只在瀏覽器內處理，不上傳（NFR-05）。
 // 對外只發出事件（document 上的 CustomEvent），不直接呼叫播放器。
 import { FilesetResolver, GestureRecognizer, DrawingUtils } from '/mediapipe/vision_bundle.mjs';
+import { createRules } from './gesture-rules.js';
 
 /** 所有門檻集中在這裡，實測時調整 */
 export const CONFIG = {
@@ -30,10 +31,12 @@ export const CONFIG = {
 
 const $ = (id) => document.getElementById(id);
 const video = $('cam-video'), canvas = $('cam-canvas'), label = $('cam-label'), toggleBtn = $('gesture-toggle');
+const cam = $('cam'), holdBar = $('cam-hold'), actionEl = $('cam-action');
 const ctx = canvas.getContext('2d');
 const drawer = new DrawingUtils(ctx);
 
 let recognizer = null;
+let rules = createRules(CONFIG);
 let running = false;
 let lastTs = -1;
 let fps = 0, lastFrameAt = 0;
@@ -76,6 +79,8 @@ export async function startGesture() {
   }
   canvas.width = video.videoWidth;
   canvas.height = video.videoHeight;
+  rules = createRules(CONFIG); // 每次開啟都從鎖定開始
+  showLock(true);
   running = true;
   video.requestVideoFrameCallback(onFrame);
 }
@@ -111,11 +116,19 @@ function onFrame(now) {
     indexTip: hand ? { x: hand[8].x, y: hand[8].y } : null,
     fps,
   };
+  const { action, locked, holdProgress } = rules.update(frame);
+  Object.assign(frame, { action, locked });
 
   draw(hand);
   label.textContent = frame.gesture
     ? `${frame.gesture}  ${(frame.score * 100).toFixed(0)}%  ·  ${fps.toFixed(0)} FPS`
     : `沒偵測到手  ·  ${fps.toFixed(0)} FPS`;
+  holdBar.style.width = `${holdProgress * 100}%`;
+  if (action) {
+    showLock(locked);
+    flash(action);
+    document.dispatchEvent(new CustomEvent('gesture-action', { detail: { action } }));
+  }
   document.dispatchEvent(new CustomEvent('gesture-frame', { detail: frame }));
 
   video.requestVideoFrameCallback(onFrame);
@@ -126,6 +139,19 @@ function draw(hand) {
   if (!hand) return;
   drawer.drawConnectors(hand, GestureRecognizer.HAND_CONNECTIONS, { color: '#00e0ff', lineWidth: 3 });
   drawer.drawLandmarks(hand, { color: '#ff3366', lineWidth: 1, radius: 3 });
+}
+
+function showLock(locked) {
+  cam.classList.toggle('locked', locked);
+}
+
+const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定' };
+let flashTimer;
+function flash(action) {
+  actionEl.textContent = ACTION_TEXT[action] ?? action;
+  actionEl.classList.add('show');
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => actionEl.classList.remove('show'), 800);
 }
 
 toggleBtn.addEventListener('click', () => (running ? stopGesture() : startGesture()));

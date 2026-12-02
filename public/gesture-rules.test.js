@@ -1,0 +1,89 @@
+// npm test：用合成的幀序列驗證手勢規則
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRules } from './gesture-rules.js';
+
+const CFG = {
+  minConfidence: 0.8, stableFrames: 5, cooldownMs: 800, autoLockMs: 10_000,
+  palmHoldMs: 1000, palmHoldMaxMove: 0.05,
+  swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0.6,
+};
+const DT = 1000 / 30;
+
+/** 餵 n 幀，wrist.x 從 x0 線性移到 x1，回傳觸發過的動作 */
+function feed(r, clock, { n, gesture = 'Open_Palm', score = 0.95, x0 = 0.5, x1 = x0, hand = true }) {
+  const actions = [];
+  for (let i = 0; i < n; i++) {
+    clock.t += DT;
+    const x = x0 + ((x1 - x0) * i) / Math.max(1, n - 1);
+    const out = r.update(hand
+      ? { t: clock.t, gesture, score, wrist: { x, y: 0.5 } }
+      : { t: clock.t, gesture: null, score: 0, wrist: null });
+    if (out.action) actions.push(out.action);
+  }
+  return actions;
+}
+
+function unlocked() {
+  const r = createRules(CFG), clock = { t: 0 };
+  assert.deepEqual(feed(r, clock, { n: 40 }), ['unlock']); // 停留 1 秒以上
+  feed(r, clock, { n: 5, hand: false });                    // 放下手
+  clock.t += CFG.cooldownMs;                                // 等解鎖後的冷卻結束
+  return { r, clock };
+}
+
+test('預設鎖定：鎖定時揮手不翻頁', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  assert.equal(r.locked, true);
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.3 }), []);
+});
+
+test('張開手掌停留 1 秒解鎖，繼續舉著不會反覆切換', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  assert.deepEqual(feed(r, clock, { n: 33 }), []);           // 未滿 5 幀確認 + 1 秒
+  assert.deepEqual(feed(r, clock, { n: 100 }), ['unlock']);  // 再舉 3 秒也只觸發一次
+  assert.equal(r.locked, false);
+});
+
+test('停留期間手移動太多就重新計時', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  feed(r, clock, { n: 20, x0: 0.5 });
+  assert.deepEqual(feed(r, clock, { n: 20, x0: 0.6 }), []); // 跳到別處，重新算
+  assert.deepEqual(feed(r, clock, { n: 20, x0: 0.6 }), ['unlock']);
+});
+
+test('往講者右邊揮（原始 x 變小）→ next；往左 → prev', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4 }), ['next']);
+  feed(r, clock, { n: 5, hand: false });
+  clock.t += 1000;
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.3, x1: 0.7 }), ['prev']);
+});
+
+test('冷卻 800 ms 內不會翻第二頁', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 6, x0: 0.9, x1: 0.6 }), ['next']);
+  assert.deepEqual(feed(r, clock, { n: 6, x0: 0.6, x1: 0.2 }), []); // 緊接著再揮（< 800 ms）
+});
+
+test('位移不足、太慢、信心值低、沒張開手掌都不算揮手', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.6, x1: 0.45 }), [], '位移只有 15%');
+  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 30, x0: 0.8, x1: 0.4 }), [], '1 秒才移 40%，太慢');
+  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, score: 0.6 }), [], '信心值 0.6');
+  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'Closed_Fist' }), [], '握拳擺手');
+});
+
+test('10 秒沒動作自動鎖回', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 310, hand: false }), ['autoLock']);
+  assert.equal(r.locked, true);
+});
+
+test('解鎖狀態下再停留 1 秒會鎖定', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 40 }), ['lock']);
+});

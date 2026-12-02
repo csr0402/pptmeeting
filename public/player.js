@@ -60,7 +60,12 @@ async function render() {
   const viewport = page.getViewport({ scale });
   const dpr = window.devicePixelRatio || 1;
 
-  renderTask?.cancel();
+  // 同一個 canvas 不能同時 render：先取消舊的並等它真的結束
+  if (renderTask) {
+    renderTask.cancel();
+    await renderTask.promise.catch(() => {});
+    if (seq !== renderSeq) return;
+  }
   canvas.width = Math.floor(viewport.width * dpr);
   canvas.height = Math.floor(viewport.height * dpr);
   canvas.style.width = `${Math.floor(viewport.width)}px`;
@@ -178,6 +183,12 @@ document.addEventListener('keydown', (e) => {
   else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) goToPage(state.page - 1, 'key');
   else return;
   e.preventDefault();
+});
+
+// 手勢模組只發事件，播放器決定怎麼翻頁
+document.addEventListener('gesture-action', ({ detail: { action } }) => {
+  if (action === 'next') goToPage(state.page + 1, 'gesture');
+  else if (action === 'prev') goToPage(state.page - 1, 'gesture');
 });
 
 let resizeTimer;

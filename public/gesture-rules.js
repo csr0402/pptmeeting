@@ -1,0 +1,104 @@
+// 手勢規則（純邏輯，不碰 DOM，可在 Node 測試）：防誤觸、張開手掌鎖定切換、揮手判斷。
+// 規格書第 6 節。輸入每幀 { t, gesture, score, wrist }，輸出這一幀觸發的動作。
+//
+// 座標：wrist.x 是 MediaPipe 原始座標（未鏡像）。講者往「自己的右邊」揮，
+// 在原始畫面中手是往左移，x 變小 → next。
+
+/** cfg 傳 CONFIG 物件本身，每幀現讀，執行中改值立即生效 */
+export function createRules(cfg) {
+  const s = {
+    locked: true,
+    lastActivity: 0,   // 解鎖或最後一次動作的時間（自動鎖回用）
+    cooldownUntil: 0,
+    run: { g: null, n: 0 },  // 目前連續相同結果
+    stable: null,            // 連續 stableFrames 幀確認過的手勢，直到另一個手勢被確認
+    hold: null,              // 張開手掌停留 { t, x, y, fired }
+    trail: [],               // 最近 swipeWindowMs 的手腕 { t, x, palm }
+  };
+
+  function reset() {
+    s.run = { g: null, n: 0 };
+    s.stable = null;
+    s.hold = null;
+    s.trail = [];
+  }
+
+  function act(action, t) {
+    s.lastActivity = t;
+    s.cooldownUntil = t + cfg.cooldownMs;
+    return action;
+  }
+
+  function detectSwipe(t, x) {
+    if (s.trail.length < 2) return null;
+    const palmRatio = s.trail.filter((p) => p.palm).length / s.trail.length;
+    if (palmRatio < cfg.swipePalmRatio) return null;
+    // 找時間窗內位移最大、且在 swipeMaxMs 內完成的起點
+    let best = 0;
+    for (const p of s.trail) {
+      if (t - p.t > cfg.swipeMaxMs) continue;
+      const dx = x - p.x;
+      if (Math.abs(dx) > Math.abs(best)) best = dx;
+    }
+    if (Math.abs(best) < cfg.swipeMinDistance) return null;
+    return best < 0 ? 'next' : 'prev';
+  }
+
+  /**
+   * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
+   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | null
+   */
+  function update({ t, gesture, score, wrist }) {
+    let action = null;
+
+    if (!s.locked && t - s.lastActivity > cfg.autoLockMs) {
+      s.locked = true;
+      action = 'autoLock';
+    }
+
+    if (!gesture || !wrist) { // 沒偵測到手：清空狀態
+      reset();
+      return { action, locked: s.locked, stable: null, holdProgress: 0 };
+    }
+
+    // 靜態手勢：信心值門檻 + 連續幀數
+    const g = score >= cfg.minConfidence ? gesture : 'None';
+    s.run = s.run.g === g ? { g, n: s.run.n + 1 } : { g, n: 1 };
+    if (s.run.n >= cfg.stableFrames) s.stable = g;
+
+    // 揮手軌跡：只看手掌張開的幀佔比
+    s.trail.push({ t, x: wrist.x, palm: g === 'Open_Palm' });
+    while (s.trail.length && t - s.trail[0].t > cfg.swipeWindowMs) s.trail.shift();
+
+    if (!action && !s.locked && t >= s.cooldownUntil) {
+      const swipe = detectSwipe(t, wrist.x);
+      if (swipe) {
+        action = act(swipe, t);
+        s.trail = [];
+        s.hold = null;
+      }
+    }
+
+    // 張開手掌停留 → 切換鎖定。手移動超過範圍就重新計時；觸發一次後要換手勢或放下手才能再觸發
+    let holdProgress = 0;
+    if (s.stable === 'Open_Palm') {
+      const h = s.hold;
+      const moved = h && Math.hypot(wrist.x - h.x, wrist.y - h.y) > cfg.palmHoldMaxMove;
+      if (!h || (moved && !h.fired)) s.hold = { t, x: wrist.x, y: wrist.y, fired: false };
+      else if (!h.fired) {
+        holdProgress = Math.min(1, (t - h.t) / cfg.palmHoldMs);
+        if (holdProgress >= 1 && !action) {
+          h.fired = true;
+          s.locked = !s.locked;
+          action = act(s.locked ? 'lock' : 'unlock', t);
+        }
+      }
+    } else {
+      s.hold = null;
+    }
+
+    return { action, locked: s.locked, stable: s.stable, holdProgress };
+  }
+
+  return { update, get locked() { return s.locked; } };
+}
