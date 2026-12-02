@@ -15,7 +15,8 @@ export const CONFIG = {
   camera: { width: 640, height: 480 },
 
   // 防誤觸（規格書第 6 節）— 里程碑 5 使用
-  minConfidence: 0.8,           // 靜態手勢信心值門檻
+  minConfidence: 0.8,           // 靜態手勢信心值門檻（規格書）
+  palmMinConfidence: 0.6,       // Open_Palm（解鎖、揮手）的門檻；實測信心值多在 0.6～0.8，用 0.8 很難解鎖
   stableFrames: 5,              // 連續幾幀同一結果才算數
   cooldownMs: 800,              // 觸發後冷卻
   autoLockMs: 10_000,           // 多久沒觸發動作就自動鎖回

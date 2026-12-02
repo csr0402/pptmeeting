@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { createRules } from './gesture-rules.js';
 
 const CFG = {
-  minConfidence: 0.8, stableFrames: 5, cooldownMs: 800, autoLockMs: 10_000,
+  minConfidence: 0.8, palmMinConfidence: 0.6, stableFrames: 5, cooldownMs: 800, autoLockMs: 10_000,
   palmHoldMs: 1000, palmHoldMaxMove: 0.05,
   swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0.6,
 };
@@ -45,6 +45,28 @@ test('張開手掌停留 1 秒解鎖，繼續舉著不會反覆切換', () => {
   assert.equal(r.locked, false);
 });
 
+test('Open_Palm 信心值 0.6～0.8 也能解鎖；在門檻上下跳動也不中斷', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  const actions = [];
+  for (let i = 0; i < 45; i++) {
+    clock.t += DT;
+    const score = [0.65, 0.78, 0.71, 0.82, 0.62][i % 5];
+    const out = r.update({ t: clock.t, gesture: 'Open_Palm', score, wrist: { x: 0.5, y: 0.5 } });
+    if (out.action) actions.push(out.action);
+  }
+  assert.deepEqual(actions, ['unlock']);
+});
+
+test('其他手勢仍用 0.8 門檻：信心值 0.7 的握拳不算數', () => {
+  const r = createRules(CFG), clock = { t: 0 };
+  let out;
+  for (let i = 0; i < 10; i++) {
+    clock.t += DT;
+    out = r.update({ t: clock.t, gesture: 'Closed_Fist', score: 0.7, wrist: { x: 0.5, y: 0.5 } });
+  }
+  assert.equal(out.stable, 'None');
+});
+
 test('停留期間手移動太多就重新計時', () => {
   const r = createRules(CFG), clock = { t: 0 };
   feed(r, clock, { n: 20, x0: 0.5 });
@@ -72,7 +94,7 @@ test('位移不足、太慢、信心值低、沒張開手掌都不算揮手', ()
   feed(r, clock, { n: 5, hand: false });
   assert.deepEqual(feed(r, clock, { n: 30, x0: 0.8, x1: 0.4 }), [], '1 秒才移 40%，太慢');
   feed(r, clock, { n: 5, hand: false });
-  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, score: 0.6 }), [], '信心值 0.6');
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, score: 0.5 }), [], '信心值 0.5');
   feed(r, clock, { n: 5, hand: false });
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'Closed_Fist' }), [], '握拳擺手');
 });

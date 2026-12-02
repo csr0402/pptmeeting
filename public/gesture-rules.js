@@ -61,8 +61,9 @@ export function createRules(cfg) {
       return { action, locked: s.locked, stable: null, holdProgress: 0 };
     }
 
-    // 靜態手勢：信心值門檻 + 連續幀數
-    const g = score >= cfg.minConfidence ? gesture : 'None';
+    // 靜態手勢：信心值門檻 + 連續幀數。Open_Palm 另有較低門檻（停留 1 秒、揮手位移本身已防誤觸）
+    const palm = gesture === 'Open_Palm' && score >= cfg.palmMinConfidence;
+    const g = palm ? 'Open_Palm' : score >= cfg.minConfidence ? gesture : 'None';
     s.run = s.run.g === g ? { g, n: s.run.n + 1 } : { g, n: 1 };
     if (s.run.n >= cfg.stableFrames) s.stable = g;
 
