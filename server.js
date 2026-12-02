@@ -97,6 +97,7 @@ app.use((err, req, res, next) => {
 
 app.use('/decks', express.static(config.decksDir));
 app.use('/pdfjs', express.static(path.join(import.meta.dirname, 'node_modules/pdfjs-dist')));
+app.use('/mediapipe', express.static(path.join(import.meta.dirname, 'node_modules/@mediapipe/tasks-vision')));
 app.use(express.static(path.join(import.meta.dirname, 'public')));
 
 app.listen(config.port, () => console.log(`http://localhost:${config.port}/`));

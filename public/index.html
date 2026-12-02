@@ -15,6 +15,7 @@
     </form>
     <span id="status"></span>
     <span class="spacer"></span>
+    <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
     <button id="prev" title="上一頁（←）">◀</button>
     <span id="page-num">– / –</span>
     <button id="next" title="下一頁（→）">▶</button>
@@ -26,6 +27,14 @@
       <div id="videos"></div>
     </div>
   </main>
+  <aside id="cam">
+    <div id="cam-view">
+      <video id="cam-video" playsinline muted></video>
+      <canvas id="cam-canvas"></canvas>
+    </div>
+    <div id="cam-label"></div>
+  </aside>
   <script type="module" src="/player.js"></script>
+  <script type="module" src="/gesture.js"></script>
 </body>
 </html>
