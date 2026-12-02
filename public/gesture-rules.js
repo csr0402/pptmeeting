@@ -83,7 +83,9 @@ export function createRules(cfg) {
     // 傾斜翻頁：張開手掌傾斜超過 tiltAngle 連續 stableFrames 幀；觸發後要扶正才能再觸發
     const tilted = Math.abs(tilt) >= cfg.tiltAngle;
     if (Math.abs(tilt) < cfg.tiltNeutral) s.tiltArmed = true;
-    const dir = palm && tilted ? Math.sign(tilt) : 0;
+    // 傾斜時手掌常轉向側面而被認成 None，所以只排除「明確是其他手勢」（如握拳、食指指向）
+    const otherGesture = g !== 'Open_Palm' && g !== 'None';
+    const dir = tilted && !otherGesture ? Math.sign(tilt) : 0;
     s.tiltRun = dir && dir === s.tiltRun.dir ? { dir, n: s.tiltRun.n + 1 } : { dir, n: dir ? 1 : 0 };
     if (cfg.tiltEnabled && !action && !s.locked && t >= s.cooldownUntil && s.tiltArmed && s.tiltRun.n >= cfg.stableFrames) {
       action = act(dir > 0 ? 'next' : 'prev', t);

@@ -104,7 +104,12 @@ test('傾斜翻頁：往右傾 → next；一直傾著只翻一次；扶正後�
   assert.deepEqual(feed(r, clock, { n: 10, tilt: -40 }), ['prev']);
 });
 
-test('傾斜翻頁：鎖定時不動作；沒張開手掌不算；傾角不夠不算', () => {
+test('傾斜翻頁：傾斜時被認成 None（手掌轉向）照樣翻頁', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 40, gesture: 'None', score: 0.5 }), ['next']);
+});
+
+test('傾斜翻頁：鎖定時不動作；明確握拳不算；傾角不夠不算', () => {
   const r = createRules(CFG), clock = { t: 0 };
   assert.deepEqual(feed(r, clock, { n: 30, tilt: 45 }), [], '鎖定中');
   const u = unlocked();
