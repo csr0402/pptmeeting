@@ -77,7 +77,8 @@ export function createRules(cfg) {
       if (swipe) {
         action = act(swipe, t);
         s.trail = [];
-        s.hold = null;
+        // 揮完手停在半空不應被當成「停留切換鎖定」：要放下手或換手勢後才重新計時
+        s.hold = { t, x: wrist.x, y: wrist.y, fired: true };
       }
     }
 

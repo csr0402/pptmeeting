@@ -83,6 +83,17 @@ test('往講者右邊揮（原始 x 變小）→ next；往左 → prev', () => 
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.3, x1: 0.7 }), ['prev']);
 });
 
+test('揮完手停在半空不會鎖定；放下手再舉起停留才會鎖定', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4 }), ['next']);
+  assert.deepEqual(feed(r, clock, { n: 90, x0: 0.4 }), [], '揮完停 3 秒');
+  assert.equal(r.locked, false);
+  clock.t += 1000;
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.4, x1: 0.8 }), ['prev'], '舉著手可以繼續揮');
+  feed(r, clock, { n: 5, hand: false });
+  assert.deepEqual(feed(r, clock, { n: 40, x0: 0.6 }), ['lock']);
+});
+
 test('冷卻 800 ms 內不會翻第二頁', () => {
   const { r, clock } = unlocked();
   assert.deepEqual(feed(r, clock, { n: 6, x0: 0.9, x1: 0.6 }), ['next']);
