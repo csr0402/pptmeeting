@@ -3,6 +3,7 @@
 // 攝影機與手勢共用（gesture.js 的 useCamera），每幀由 camera-frame 事件驅動。
 import { FilesetResolver, ImageSegmenter } from '/mediapipe/vision_bundle.mjs';
 import { CONFIG, useCamera } from './gesture.js';
+import { ema, threshold, erodeDilate } from './mask-ops.js';
 
 const P = CONFIG.portrait;
 const $ = (id) => document.getElementById(id);
@@ -15,7 +16,11 @@ const segIn = document.createElement('canvas');
 const sctx = segIn.getContext('2d', { willReadFrequently: true });
 const maskCanvas = document.createElement('canvas');
 const mctx = maskCanvas.getContext('2d');
+// 羽化：遮罩先畫到加邊框的 padCanvas（邊緣往外延伸，畫面邊上的人不會被模糊掉一圈），再用 blur 畫到 featherCanvas
+const padCanvas = document.createElement('canvas'), pctx = padCanvas.getContext('2d');
+const featherCanvas = document.createElement('canvas'), fctx = featherCanvas.getContext('2d');
 let maskImg = null;
+let rawMask = null, procMask = null, prevMask = null, tmpMask = null; // Float32Array，segWidth×segHeight
 
 let segmenter = null;
 let on = false, starting = false;
@@ -60,6 +65,8 @@ export async function startPortrait() {
   starting = false;
   for (const c of [segIn, maskCanvas]) { c.width = P.segWidth; c.height = P.segHeight; }
   maskImg = mctx.createImageData(P.segWidth, P.segHeight);
+  const n = P.segWidth * P.segHeight;
+  rawMask = new Float32Array(n); procMask = new Float32Array(n); prevMask = null; tmpMask = new Float32Array(n);
   hasMask = false;
   lastTs = -1;
   on = true;
@@ -76,7 +83,7 @@ export function stopPortrait() {
   octx.clearRect(0, 0, out.width, out.height);
 }
 
-/** 跑一次分割，信心值遮罩 → maskCanvas 的 alpha */
+/** 跑一次分割；信心值遮罩經邊緣處理（EMA → 去雜點 → 羽化）後成為合成用的 alpha */
 function segment(video, t) {
   const ts = Math.max(t, lastTs + 1); // 時間戳要遞增
   lastTs = ts;
@@ -84,16 +91,53 @@ function segment(video, t) {
   const result = segmenter.segmentForVideo(segIn, ts);
   const mask = result.confidenceMasks?.[0];
   if (mask) {
-    const conf = mask.getAsFloat32Array();
-    const px = maskImg.data;
-    for (let i = 0; i < conf.length; i++) {
-      px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255;
-      px[i * 4 + 3] = conf[i] * 255;
-    }
-    mctx.putImageData(maskImg, 0, 0);
+    rawMask.set(mask.getAsFloat32Array());
+    processMask();
     hasMask = true;
   }
   result.close();
+}
+
+function processMask() {
+  const E = P.edge, w = P.segWidth, h = P.segHeight;
+  // 1. 時間平滑：跟上一幀（處理前、去雜點前）加權平均，減少邊緣閃爍
+  if (E.ema.enabled) {
+    ema(rawMask, prevMask, E.ema.alpha, procMask);
+    prevMask = (prevMask ?? new Float32Array(procMask.length));
+    prevMask.set(procMask);
+  } else {
+    procMask.set(rawMask);
+    prevMask = null;
+  }
+  // 2. 去雜點：閾值 + 侵蝕／膨脹
+  if (E.denoise.enabled) {
+    threshold(procMask, E.denoise.threshold);
+    erodeDilate(procMask, w, h, E.denoise.erode, E.denoise.dilate, tmpMask);
+  }
+  const px = maskImg.data;
+  for (let i = 0; i < procMask.length; i++) {
+    px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 255;
+    px[i * 4 + 3] = procMask[i] * 255;
+  }
+  mctx.putImageData(maskImg, 0, 0);
+  // 3. 羽化：模糊遮罩，邊緣由硬變軟
+  if (E.feather.enabled && E.feather.blur > 0) {
+    const pad = Math.ceil(E.feather.blur * 3);
+    for (const c of [padCanvas, featherCanvas]) { c.width = w + pad * 2; c.height = h + pad * 2; }
+    pctx.drawImage(maskCanvas, 0, 0, w + pad * 2, h + pad * 2); // 拉伸版墊底＝邊緣往外延伸
+    pctx.clearRect(pad, pad, w, h);
+    pctx.drawImage(maskCanvas, pad, pad);
+    fctx.filter = `blur(${E.feather.blur}px)`;
+    fctx.drawImage(padCanvas, 0, 0);
+  }
+}
+
+/** 處理後的遮罩（羽化開啟時含邊框，回傳來源矩形） */
+function finalMask() {
+  const E = P.edge;
+  if (!(E.feather.enabled && E.feather.blur > 0)) return [maskCanvas, 0, 0, P.segWidth, P.segHeight];
+  const pad = Math.ceil(E.feather.blur * 3);
+  return [featherCanvas, pad, pad, P.segWidth, P.segHeight];
 }
 
 /** 合成：鏡像的攝影機畫面，用遮罩當 alpha（destination-in），畫在透明 canvas */
@@ -108,7 +152,7 @@ function composite(video) {
   const mx = W - x - w;                  // 鏡像座標系裡的 x
   octx.drawImage(video, mx, y, w, h);
   octx.globalCompositeOperation = 'destination-in';
-  octx.drawImage(maskCanvas, mx, y, w, h);
+  octx.drawImage(...finalMask(), mx, y, w, h);
   octx.restore();
 }
 
@@ -149,6 +193,20 @@ opacityIn.addEventListener('change', () => opacityIn.blur());
 layoutSel.value = 'off';
 setOpacity(P.opacity);
 const LAYOUTS = ['full', 'corner', 'off'];
+
+// 除錯面板的邊緣處理開關與參數：data-edge="ema.alpha" 對應 CONFIG.portrait.edge.ema.alpha，雙向同步
+for (const el of document.querySelectorAll('[data-edge]')) {
+  const [group, key] = el.dataset.edge.split('.');
+  const box = el.type === 'checkbox';
+  if (box) el.checked = P.edge[group][key]; else el.value = P.edge[group][key];
+  el.addEventListener('change', () => {
+    const v = box ? el.checked : Number(el.value);
+    if (!box && !Number.isFinite(v)) return;
+    P.edge[group][key] = v;
+    if (group === 'ema') prevMask = null; // 開關或改 α 時重新開始平滑
+    el.blur();
+  });
+}
 document.addEventListener('keydown', (e) => {
   if (e.target.matches?.('input, select, textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === 'p' || e.key === 'P') on ? stopPortrait() : startPortrait();

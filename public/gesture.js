@@ -54,6 +54,12 @@ export const CONFIG = {
     layout: 'full',             // 'full' 全畫面 | 'corner' 角落（'off' 由工具列選「關閉」）
     opacity: 1,                 // 0～1
     corner: { height: 0.35, margin: 0.02 }, // 角落模式：左下角，高度佔投影片幾成、離邊多少
+    // 遮罩邊緣處理（FR-22），順序 EMA → 去雜點 → 羽化，各自可開關（除錯面板也能即時改）
+    edge: {
+      ema: { enabled: true, alpha: 0.6 },                                   // 這幀的權重；越小越穩但跟不上快速動作
+      denoise: { enabled: true, threshold: 0.3, erode: 1, dilate: 1 },     // 低於閾值歸零；侵蝕、膨脹次數（3×3）
+      feather: { enabled: true, blur: 2 },                                  // 模糊半徑（遮罩像素，256×192 下）
+    },
   },
 };
 

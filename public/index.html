@@ -64,6 +64,13 @@
       <label><input type="checkbox" id="dbg-mirrored"> 影片是鏡像畫面</label>
       <label>逐幀取樣 <input type="number" id="dbg-fps" value="30" min="1" max="120" style="width:4em"> 幀／秒</label>
     </fieldset>
+    <fieldset id="edge-controls">
+      <legend>人像邊緣處理（FR-22）</legend>
+      <label><input type="checkbox" data-edge="ema.enabled"> 時間平滑 EMA，α <input type="number" data-edge="ema.alpha" min="0.05" max="1" step="0.05" style="width:4.5em"></label>
+      <label><input type="checkbox" data-edge="denoise.enabled"> 去雜點，閾值 <input type="number" data-edge="denoise.threshold" min="0" max="0.95" step="0.05" style="width:4.5em"></label>
+      <label style="padding-left:22px">侵蝕 <input type="number" data-edge="denoise.erode" min="0" max="5" step="1" style="width:3.5em"> 膨脹 <input type="number" data-edge="denoise.dilate" min="0" max="5" step="1" style="width:3.5em"> 次</label>
+      <label><input type="checkbox" data-edge="feather.enabled"> 羽化，模糊半徑 <input type="number" data-edge="feather.blur" min="0" max="10" step="0.5" style="width:4.5em"> px</label>
+    </fieldset>
   </aside>
   <script type="module" src="/player.js"></script>
   <script type="module" src="/gesture.js"></script>
