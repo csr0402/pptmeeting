@@ -14,32 +14,31 @@ export function threshold(m, t) {
   return m;
 }
 
-/** 3×3 灰階侵蝕（取最小）或膨脹（取最大），可分離成水平、垂直兩趟；tmp 為同大小暫存 */
-function morph(m, w, h, pick, tmp) {
+/** 3×3 灰階侵蝕（max=false 取最小）或膨脹（max=true 取最大），拆成水平、垂直兩趟；tmp 為同大小暫存。
+ *  比較直接寫在迴圈裡（不用 Math.min 當參數），快約 5 倍 */
+function morph(m, w, h, max, tmp) {
   for (let y = 0; y < h; y++) {
     const r = y * w;
     for (let x = 0; x < w; x++) {
-      let v = m[r + x];
-      if (x > 0) v = pick(v, m[r + x - 1]);
-      if (x < w - 1) v = pick(v, m[r + x + 1]);
-      tmp[r + x] = v;
+      const i = r + x;
+      let v = m[i];
+      if (x > 0) { const u = m[i - 1]; if (max ? u > v : u < v) v = u; }
+      if (x < w - 1) { const u = m[i + 1]; if (max ? u > v : u < v) v = u; }
+      tmp[i] = v;
     }
   }
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      let v = tmp[i];
-      if (y > 0) v = pick(v, tmp[i - w]);
-      if (y < h - 1) v = pick(v, tmp[i + w]);
-      m[i] = v;
-    }
+  for (let i = 0; i < w * h; i++) {
+    let v = tmp[i];
+    if (i >= w) { const u = tmp[i - w]; if (max ? u > v : u < v) v = u; }
+    if (i < w * (h - 1)) { const u = tmp[i + w]; if (max ? u > v : u < v) v = u; }
+    m[i] = v;
   }
   return m;
 }
 
 /** 先侵蝕 erode 次（去掉孤立雜點）再膨脹 dilate 次（把人形補回來）＝ 形態學開運算 */
 export function erodeDilate(m, w, h, erode, dilate, tmp = new Float32Array(m.length)) {
-  for (let i = 0; i < erode; i++) morph(m, w, h, Math.min, tmp);
-  for (let i = 0; i < dilate; i++) morph(m, w, h, Math.max, tmp);
+  for (let i = 0; i < erode; i++) morph(m, w, h, false, tmp);
+  for (let i = 0; i < dilate; i++) morph(m, w, h, true, tmp);
   return m;
 }

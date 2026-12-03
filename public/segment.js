@@ -8,7 +8,7 @@ import { ema, threshold, erodeDilate } from './mask-ops.js';
 const P = CONFIG.portrait;
 const $ = (id) => document.getElementById(id);
 const out = $('portrait'), toggleBtn = $('portrait-toggle'), statusEl = $('status');
-const layoutSel = $('portrait-layout'), opacityIn = $('portrait-opacity');
+const layoutSel = $('portrait-layout'), opacityIn = $('portrait-opacity'), segLive = $('seg-live'), altBox = $('seg-alt');
 const octx = out.getContext('2d');
 
 // 分割輸入：先縮到 segWidth×segHeight 再送模型，遮罩也是這個大小
@@ -26,6 +26,9 @@ let segmenter = null;
 let on = false, starting = false;
 let lastTs = -1;
 let hasMask = false;
+// 效能量測（第 4 段）：segMs = 模型推論＋讀回遮罩，postMs = 邊緣處理，segFps = 實際分割幀率（指數平均）
+export const perf = { segMs: 0, postMs: 0, segFps: 0 };
+let lastSegAt = 0;
 
 async function createSegmenter() {
   const fileset = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
@@ -69,6 +72,8 @@ export async function startPortrait() {
   rawMask = new Float32Array(n); procMask = new Float32Array(n); prevMask = null; tmpMask = new Float32Array(n);
   hasMask = false;
   lastTs = -1;
+  lastSegAt = 0;
+  perf.segFps = 0;
   on = true;
   out.hidden = false;
 }
@@ -87,15 +92,23 @@ export function stopPortrait() {
 function segment(video, t) {
   const ts = Math.max(t, lastTs + 1); // 時間戳要遞增
   lastTs = ts;
+  const t0 = performance.now();
   sctx.drawImage(video, 0, 0, segIn.width, segIn.height);
   const result = segmenter.segmentForVideo(segIn, ts);
   const mask = result.confidenceMasks?.[0];
+  if (mask) rawMask.set(mask.getAsFloat32Array());
+  result.close();
+  const t1 = performance.now();
   if (mask) {
-    rawMask.set(mask.getAsFloat32Array());
     processMask();
     hasMask = true;
   }
-  result.close();
+  const now = performance.now();
+  perf.segMs = t1 - t0;
+  perf.postMs = now - t1;
+  if (lastSegAt) perf.segFps = perf.segFps ? perf.segFps * 0.9 + (1000 / (now - lastSegAt)) * 0.1 : 1000 / (now - lastSegAt);
+  lastSegAt = now;
+  segLive.textContent = `人像：分割 ${perf.segMs.toFixed(1)} ms・邊緣處理 ${perf.postMs.toFixed(1)} ms・${perf.segFps.toFixed(1)} FPS`;
 }
 
 function processMask() {
@@ -123,7 +136,12 @@ function processMask() {
   // 3. 羽化：模糊遮罩，邊緣由硬變軟
   if (E.feather.enabled && E.feather.blur > 0) {
     const pad = Math.ceil(E.feather.blur * 3);
-    for (const c of [padCanvas, featherCanvas]) { c.width = w + pad * 2; c.height = h + pad * 2; }
+    if (padCanvas.width !== w + pad * 2 || padCanvas.height !== h + pad * 2) {
+      for (const c of [padCanvas, featherCanvas]) { c.width = w + pad * 2; c.height = h + pad * 2; }
+    } else {
+      pctx.clearRect(0, 0, padCanvas.width, padCanvas.height);
+      fctx.clearRect(0, 0, featherCanvas.width, featherCanvas.height);
+    }
     pctx.drawImage(maskCanvas, 0, 0, w + pad * 2, h + pad * 2); // 拉伸版墊底＝邊緣往外延伸
     pctx.clearRect(pad, pad, w, h);
     pctx.drawImage(maskCanvas, pad, pad);
@@ -193,6 +211,9 @@ opacityIn.addEventListener('change', () => opacityIn.blur());
 layoutSel.value = 'off';
 setOpacity(P.opacity);
 const LAYOUTS = ['full', 'corner', 'off'];
+
+altBox.checked = P.alternateFrames;
+altBox.addEventListener('change', () => { P.alternateFrames = altBox.checked; altBox.blur(); });
 
 // 除錯面板的邊緣處理開關與參數：data-edge="ema.alpha" 對應 CONFIG.portrait.edge.ema.alpha，雙向同步
 for (const el of document.querySelectorAll('[data-edge]')) {
