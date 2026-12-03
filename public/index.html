@@ -17,6 +17,12 @@
     <span class="spacer"></span>
     <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
     <button id="portrait-toggle" aria-pressed="false" title="人像疊加（P）">人像</button>
+    <select id="portrait-layout" title="人像版面（L）">
+      <option value="full">全畫面</option>
+      <option value="corner">角落</option>
+      <option value="off">關閉</option>
+    </select>
+    <label id="portrait-opacity-wrap" title="人像透明度（[ ]）">透明度 <input type="range" id="portrait-opacity" min="0" max="100" step="5" value="100"></label>
     <button id="debug-toggle" aria-pressed="false">除錯</button>
     <button id="prev" title="上一頁（←）">◀</button>
     <span id="page-num">– / –</span>

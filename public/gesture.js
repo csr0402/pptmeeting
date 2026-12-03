@@ -51,6 +51,9 @@ export const CONFIG = {
     segWidth: 256,              // 分割輸入解析度（越小越快、邊緣越粗）
     segHeight: 192,
     alternateFrames: false,     // 手勢與人像同時開時隔幀輪流跑（FPS 不足時開）
+    layout: 'full',             // 'full' 全畫面 | 'corner' 角落（'off' 由工具列選「關閉」）
+    opacity: 1,                 // 0～1
+    corner: { height: 0.35, margin: 0.02 }, // 角落模式：左下角，高度佔投影片幾成、離邊多少
   },
 };
 

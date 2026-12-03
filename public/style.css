@@ -27,6 +27,8 @@ body { display: flex; flex-direction: column; }
 #videos > * { position: absolute; pointer-events: auto; border: 0; background: #000; object-fit: contain; }
 /* 人像疊加：在簡報（含轉場殘影 z2）之上、雷射筆之下；黑屏（#stage 層 z5）蓋過全部。點擊穿透 */
 #portrait { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+#portrait-opacity-wrap { display: flex; align-items: center; gap: 4px; font-size: 14px; }
+#portrait-opacity { width: 90px; }
 #portrait-toggle[aria-pressed="true"] { background: #6a1b9a; color: #fff; }
 #gesture-toggle[aria-pressed="true"] { background: #2e7d32; color: #fff; }
 
