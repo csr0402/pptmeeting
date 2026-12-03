@@ -16,6 +16,7 @@
     <span id="status"></span>
     <span class="spacer"></span>
     <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
+    <button id="portrait-toggle" aria-pressed="false" title="人像疊加（P）">人像</button>
     <button id="debug-toggle" aria-pressed="false">除錯</button>
     <button id="prev" title="上一頁（←）">◀</button>
     <span id="page-num">– / –</span>
@@ -26,6 +27,7 @@
       <canvas id="canvas"></canvas>
       <div id="annotations" class="annotationLayer"></div>
       <div id="videos"></div>
+      <canvas id="portrait" hidden></canvas>
       <div id="pointer" hidden></div>
     </div>
     <div id="black" hidden></div>
@@ -60,5 +62,6 @@
   <script type="module" src="/player.js"></script>
   <script type="module" src="/gesture.js"></script>
   <script type="module" src="/debug.js"></script>
+  <script type="module" src="/segment.js"></script>
 </body>
 </html>

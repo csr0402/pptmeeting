@@ -43,6 +43,15 @@ export const CONFIG = {
   swipePalmRatio: 0,            // 時間窗內至少幾成的幀是 Open_Palm。0 = 解鎖後只看移動方向
                                 //（揮動時手掌會轉向、信心值掉，規格書的「手掌張開才判斷」實測太難觸發）
   swipeMinHorizontal: 2,        // 水平位移至少是垂直位移的幾倍，擋掉斜向放下手臂
+
+  // 人像疊加（FR-20～23，public/segment.js 使用）
+  portrait: {
+    modelUrl: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
+    delegate: 'GPU',
+    segWidth: 256,              // 分割輸入解析度（越小越快、邊緣越粗）
+    segHeight: 192,
+    alternateFrames: false,     // 手勢與人像同時開時隔幀輪流跑（FPS 不足時開）
+  },
 };
 
 const $ = (id) => document.getElementById(id);
@@ -78,6 +87,45 @@ async function createRecognizer() {
 let source = 'camera'; // 'camera' 或影片檔名
 let starting = false;
 
+// --- 共用攝影機：手勢與人像用同一個 video 元素與串流，任一方需要就開，都不需要才關 ---
+const owners = new Set(); // 'gesture' | 'portrait'
+let camLoop = false;
+let frameNo = 0;
+
+async function openCamera() {
+  if (video.srcObject) return;
+  video.srcObject = await navigator.mediaDevices.getUserMedia({
+    video: { width: CONFIG.camera.width, height: CONFIG.camera.height }, audio: false,
+  });
+  await video.play();
+  camLoop = true;
+  video.requestVideoFrameCallback(onCameraFrame);
+}
+
+function closeCamera() {
+  camLoop = false;
+  video.srcObject?.getTracks().forEach((t) => t.stop());
+  video.srcObject = null;
+}
+
+/** 人像模組借用攝影機：on=true 回傳 video 元素（失敗會丟錯） */
+export async function useCamera(owner, on) {
+  if (!on) {
+    owners.delete(owner);
+    if (!owners.size) closeCamera();
+    return null;
+  }
+  if (running && source !== 'camera') throw new Error('影片檔辨識中，請先停止');
+  owners.add(owner);
+  try {
+    await openCamera();
+  } catch (e) {
+    owners.delete(owner);
+    throw e;
+  }
+  return video;
+}
+
 /** 開啟手勢模式。file：用影片檔取代攝影機（T-03 自錄測試影片逐幀辨識） */
 export async function startGesture(file) {
   if (starting) return;
@@ -92,17 +140,20 @@ export async function startGesture(file) {
       recognizer = await createRecognizer();
     }
     if (file) {
+      if (video.srcObject) { // 影片檔要用同一個 video 元素：先關掉攝影機（人像也會跟著關）
+        owners.clear();
+        closeCamera();
+        document.dispatchEvent(new CustomEvent('camera-stopped'));
+      }
       source = file.name;
       video.src = URL.createObjectURL(file);
+      await new Promise((ok, fail) => { video.onloadeddata = ok; video.onerror = () => fail(new Error('無法讀取影片檔')); });
     } else {
       source = 'camera';
       label.textContent = '開啟攝影機…';
-      video.srcObject = await navigator.mediaDevices.getUserMedia({
-        video: { width: CONFIG.camera.width, height: CONFIG.camera.height }, audio: false,
-      });
+      owners.add('gesture');
+      await openCamera();
     }
-    if (file) await new Promise((ok, fail) => { video.onloadeddata = ok; video.onerror = () => fail(new Error('無法讀取影片檔')); });
-    else await video.play();
   } catch (e) {
     starting = false;
     stopGesture(`無法啟動：${e.message}`);
@@ -119,12 +170,21 @@ export async function startGesture(file) {
   running = true;
   document.dispatchEvent(new CustomEvent('gesture-started', { detail: { source } }));
   if (file) stepFile();
-  else video.requestVideoFrameCallback((now) => onCameraFrame(now));
 }
 
+/**
+ * 攝影機每一幀：手勢辨識 + 通知人像模組（camera-frame）。
+ * 兩者都開且 alternateFrames 時隔幀輪流：偶數幀跑手勢、奇數幀跑分割（人像每幀仍用最新遮罩重畫）。
+ */
 function onCameraFrame(now) {
-  if (!running) return;
-  processFrame(now, null);
+  if (!camLoop) return;
+  frameNo++;
+  const portrait = owners.has('portrait');
+  const alt = running && portrait && CONFIG.portrait.alternateFrames;
+  if (running && source === 'camera' && (!alt || frameNo % 2 === 0)) processFrame(now, null);
+  if (portrait) {
+    document.dispatchEvent(new CustomEvent('camera-frame', { detail: { video, t: now, segment: !alt || frameNo % 2 === 1 } }));
+  }
   video.requestVideoFrameCallback(onCameraFrame);
 }
 
@@ -149,8 +209,7 @@ export function stopGesture(errorMsg) {
   const wasRunning = running;
   running = false;
   updatePointer(null);
-  video.srcObject?.getTracks().forEach((t) => t.stop());
-  video.srcObject = null;
+  useCamera('gesture', false); // 人像還在用就不關攝影機
   if (video.src) {
     URL.revokeObjectURL(video.src);
     video.removeAttribute('src');

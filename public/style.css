@@ -14,9 +14,9 @@ body { display: flex; flex-direction: column; }
 #page .ghost { position: absolute; left: 0; top: 0; z-index: 2; }
 #page .ghost.under { z-index: -1; }
 #canvas { position: relative; }
-#pointer { position: absolute; z-index: 3; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
+#pointer { position: absolute; z-index: 4; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
   background: radial-gradient(circle, #ff2a2a 0 40%, #ff2a2a88 60%, transparent 72%); box-shadow: 0 0 12px 4px #ff000088; }
-#pointer[hidden], #black[hidden] { display: none; }
+#pointer[hidden], #black[hidden], #portrait[hidden] { display: none; }
 #stage { position: relative; }
 #black { position: absolute; inset: 0; background: #000; z-index: 5; }
 #page.transitioning #annotations, #page.transitioning #videos { visibility: hidden; }
@@ -25,6 +25,9 @@ body { display: flex; flex-direction: column; }
 #annotations { position: absolute; inset: 0; }
 #videos { position: absolute; inset: 0; pointer-events: none; }
 #videos > * { position: absolute; pointer-events: auto; border: 0; background: #000; object-fit: contain; }
+/* 人像疊加：在簡報（含轉場殘影 z2）之上、雷射筆之下；黑屏（#stage 層 z5）蓋過全部。點擊穿透 */
+#portrait { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
+#portrait-toggle[aria-pressed="true"] { background: #6a1b9a; color: #fff; }
 #gesture-toggle[aria-pressed="true"] { background: #2e7d32; color: #fff; }
 
 /* 攝影機小視窗：畫面水平鏡像，像照鏡子 */
