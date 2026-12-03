@@ -16,6 +16,9 @@ const segIn = document.createElement('canvas');
 const sctx = segIn.getContext('2d', { willReadFrequently: true });
 const maskCanvas = document.createElement('canvas');
 const mctx = maskCanvas.getContext('2d');
+const rawCanvas = document.createElement('canvas'), rctx = rawCanvas.getContext('2d'); // 原始遮罩灰階圖（檢視、截圖用）
+let rawImg = null;
+let view = 'composite'; // 遮罩檢視模式
 // 羽化：遮罩先畫到加邊框的 padCanvas（邊緣往外延伸，畫面邊上的人不會被模糊掉一圈），再用 blur 畫到 featherCanvas
 const padCanvas = document.createElement('canvas'), pctx = padCanvas.getContext('2d');
 const featherCanvas = document.createElement('canvas'), fctx = featherCanvas.getContext('2d');
@@ -27,7 +30,7 @@ let on = false, starting = false;
 let lastTs = -1;
 let hasMask = false;
 // 效能量測（第 4 段）：segMs = 模型推論＋讀回遮罩，postMs = 邊緣處理，segFps = 實際分割幀率（指數平均）
-export const perf = { segMs: 0, postMs: 0, segFps: 0 };
+export const perf = { on: false, segMs: 0, postMs: 0, segFps: 0 };
 let lastSegAt = 0;
 
 async function createSegmenter() {
@@ -66,8 +69,9 @@ export async function startPortrait() {
     return;
   }
   starting = false;
-  for (const c of [segIn, maskCanvas]) { c.width = P.segWidth; c.height = P.segHeight; }
+  for (const c of [segIn, maskCanvas, rawCanvas]) { c.width = P.segWidth; c.height = P.segHeight; }
   maskImg = mctx.createImageData(P.segWidth, P.segHeight);
+  rawImg = rctx.createImageData(P.segWidth, P.segHeight);
   const n = P.segWidth * P.segHeight;
   rawMask = new Float32Array(n); procMask = new Float32Array(n); prevMask = null; tmpMask = new Float32Array(n);
   hasMask = false;
@@ -75,12 +79,14 @@ export async function startPortrait() {
   lastSegAt = 0;
   perf.segFps = 0;
   on = true;
+  perf.on = true;
   out.hidden = false;
 }
 
 export function stopPortrait() {
   if (!on) return;
   on = false;
+  perf.on = false;
   toggleBtn.setAttribute('aria-pressed', 'false');
   layoutSel.value = 'off';
   useCamera('portrait', false);
@@ -100,6 +106,12 @@ function segment(video, t) {
   result.close();
   const t1 = performance.now();
   if (mask) {
+    const px = rawImg.data;
+    for (let i = 0; i < rawMask.length; i++) {
+      px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = rawMask[i] * 255;
+      px[i * 4 + 3] = 255;
+    }
+    rctx.putImageData(rawImg, 0, 0);
     processMask();
     hasMask = true;
   }
@@ -158,20 +170,64 @@ function finalMask() {
   return [featherCanvas, pad, pad, P.segWidth, P.segHeight];
 }
 
-/** 合成：鏡像的攝影機畫面，用遮罩當 alpha（destination-in），畫在透明 canvas */
+/**
+ * 在 ctx 的矩形 (x, y, w, h) 畫一層，水平鏡像（跟手勢小視窗一樣）。
+ * view：'composite' 攝影機畫面用處理後遮罩當 alpha（destination-in）；'raw' 原始遮罩；'processed' 處理後遮罩（黑底白人）
+ */
+function drawLayer(ctx, cw, video, { x, y, w, h }, view) {
+  ctx.save();
+  ctx.setTransform(-1, 0, 0, 1, cw, 0);
+  const mx = cw - x - w; // 鏡像座標系裡的 x
+  if (view === 'raw') {
+    ctx.drawImage(rawCanvas, mx, y, w, h);
+  } else if (view === 'processed') {
+    ctx.fillStyle = '#000';
+    ctx.fillRect(mx, y, w, h);
+    ctx.drawImage(...finalMask(), mx, y, w, h);
+  } else {
+    ctx.drawImage(video, mx, y, w, h);
+    ctx.globalCompositeOperation = 'destination-in';
+    ctx.drawImage(...finalMask(), mx, y, w, h);
+  }
+  ctx.restore();
+}
+
+/** 畫到最上層透明 canvas（遮罩檢視模式決定畫哪一層） */
 function composite(video) {
   const W = out.clientWidth * devicePixelRatio | 0, H = out.clientHeight * devicePixelRatio | 0;
   if (out.width !== W || out.height !== H) { out.width = W; out.height = H; }
   octx.clearRect(0, 0, W, H);
   if (!hasMask || !W || !H) return;
-  const { x, y, w, h } = placement(W, H, video.videoWidth / video.videoHeight);
-  octx.save();
-  octx.setTransform(-1, 0, 0, 1, W, 0); // 水平鏡像，跟手勢小視窗一樣
-  const mx = W - x - w;                  // 鏡像座標系裡的 x
-  octx.drawImage(video, mx, y, w, h);
-  octx.globalCompositeOperation = 'destination-in';
-  octx.drawImage(...finalMask(), mx, y, w, h);
-  octx.restore();
+  drawLayer(octx, W, video, placement(W, H, video.videoWidth / video.videoHeight), view);
+}
+
+/** 截圖（T-09）：同一幀存三張 PNG：原始遮罩、處理後遮罩（攝影機解析度、鏡像）、合成結果（投影片＋人像） */
+function screenshot() {
+  if (!on || !hasMask) { statusEl.textContent = '請先開啟人像'; return; }
+  const video = $('cam-video'), vw = video.videoWidth, vh = video.videoHeight;
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  const shots = [['raw', vw, vh], ['processed', vw, vh], ['composite', out.width, out.height]].map(([kind, cw, ch]) => {
+    const c = document.createElement('canvas');
+    c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d');
+    if (kind === 'composite') {
+      ctx.drawImage($('canvas'), 0, 0, cw, ch); // 投影片（PDF 畫面，不含超連結層與影片）
+      ctx.globalAlpha = P.opacity;
+      drawLayer(ctx, cw, video, placement(cw, ch, vw / vh), 'composite');
+    } else {
+      drawLayer(ctx, cw, video, { x: 0, y: 0, w: cw, h: ch }, kind);
+    }
+    return [kind, c];
+  }); // 三張都在同一個同步區塊畫完，保證是同一幀
+  for (const [kind, c] of shots) {
+    c.toBlob((blob) => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `portrait-${stamp}-${kind}.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }, 'image/png');
+  }
 }
 
 /** 版面：全畫面 = 縮放到投影片高度、水平置中貼齊底部；角落 = 左下角縮小 */
@@ -212,6 +268,8 @@ layoutSel.value = 'off';
 setOpacity(P.opacity);
 const LAYOUTS = ['full', 'corner', 'off'];
 
+$('seg-view').addEventListener('change', (e) => { view = e.target.value; e.target.blur(); });
+$('seg-shot').addEventListener('click', screenshot);
 altBox.checked = P.alternateFrames;
 altBox.addEventListener('change', () => { P.alternateFrames = altBox.checked; altBox.blur(); });
 

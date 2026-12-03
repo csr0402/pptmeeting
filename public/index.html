@@ -68,6 +68,14 @@
       <legend>人像（FR-20～22）</legend>
       <div id="seg-live">（開啟人像後顯示）</div>
       <label><input type="checkbox" id="seg-alt"> 手勢與分割隔幀輪流跑</label>
+      <div class="row">
+        <label>遮罩檢視 <select id="seg-view">
+          <option value="composite">最終合成</option>
+          <option value="raw">原始遮罩</option>
+          <option value="processed">處理後遮罩</option>
+        </select></label>
+        <button id="seg-shot" title="同一幀存三張 PNG：原始遮罩、處理後遮罩、合成結果">截圖</button>
+      </div>
       <label><input type="checkbox" data-edge="ema.enabled"> 時間平滑 EMA，α <input type="number" data-edge="ema.alpha" min="0.05" max="1" step="0.05" style="width:4.5em"></label>
       <label><input type="checkbox" data-edge="denoise.enabled"> 去雜點，閾值 <input type="number" data-edge="denoise.threshold" min="0" max="0.95" step="0.05" style="width:4.5em"></label>
       <label style="padding-left:22px">侵蝕 <input type="number" data-edge="denoise.erode" min="0" max="5" step="1" style="width:3.5em"> 膨脹 <input type="number" data-edge="denoise.dilate" min="0" max="5" step="1" style="width:3.5em"> 次</label>

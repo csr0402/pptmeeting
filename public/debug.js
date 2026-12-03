@@ -1,6 +1,8 @@
 // 除錯面板與實測紀錄（規格書第 8 節 T-03～T-06 的資料來源）。
 // 只聽 gesture-frame / gesture-started / gesture-stopped 事件，不碰手勢模組內部。
+// 人像開啟時，每列另外記錄分割耗時與邊緣處理設定（T-09、T-10）。
 import { CONFIG, startGesture } from './gesture.js';
+import { perf } from './segment.js';
 
 const $ = (id) => document.getElementById(id);
 const panel = $('debug'), out = $('dbg-live'), recBtn = $('dbg-rec'), stats = $('dbg-stats');
@@ -12,7 +14,18 @@ labelSel.innerHTML = '<option value="">（未標註）</option>' +
   LABELS.map((l, i) => `<option value="${l}">${i}：${l}</option>`).join('');
 
 const COLUMNS = ['timestamp', 't_ms', 'source', 'media_time_s', 'label', 'gesture', 'score', 'stable',
-  'tilt_deg', 'wrist_x', 'wrist_y', 'locked', 'triggered', 'action', 'fps', 'infer_ms'];
+  'tilt_deg', 'wrist_x', 'wrist_y', 'locked', 'triggered', 'action', 'fps', 'infer_ms',
+  'portrait', 'seg_ms', 'seg_post_ms', 'seg_fps', 'seg_alternate', 'seg_ema', 'seg_threshold', 'seg_erode', 'seg_dilate', 'seg_blur'];
+
+/** 人像欄位：人像關閉時全空；邊緣處理關閉的項目記 off */
+function portraitCols() {
+  if (!perf.on) return [0, '', '', '', '', '', '', '', '', ''];
+  const { ema, denoise, feather } = CONFIG.portrait.edge;
+  const off = (on, v) => (on ? v : 'off');
+  return [1, fmt(perf.segMs, 2), fmt(perf.postMs, 2), fmt(perf.segFps, 2), CONFIG.portrait.alternateFrames ? 1 : 0,
+    off(ema.enabled, ema.alpha), off(denoise.enabled, denoise.threshold), off(denoise.enabled, denoise.erode),
+    off(denoise.enabled, denoise.dilate), off(feather.enabled, feather.blur)];
+}
 
 let rows = [];
 let recording = false;
@@ -55,6 +68,7 @@ document.addEventListener('gesture-frame', ({ detail: f }) => {
     f.action ?? '',
     fmt(f.fps, 2),
     fmt(f.inferMs, 2),
+    ...portraitCols(),
   ]);
   fpsSum += f.fps;
   if (f.action) actions++;
