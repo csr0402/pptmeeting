@@ -42,15 +42,16 @@ export function goToPage(page, source) {
   if (!state.pdf) return;
   page = Math.min(Math.max(1, page), state.pdf.numPages);
   if (page === state.page) return;
+  const from = state.page;
   state.page = page;
   clearVideos(); // 立刻停掉舊頁的影片，不等新頁畫完
-  render();
+  render(transitionFor(from, page));
   document.dispatchEvent(new CustomEvent('slide-change', { detail: { page, source } }));
 }
 
 let renderTask = null;
 let renderSeq = 0;
-async function render() {
+async function render(transition = null) {
   const seq = ++renderSeq;
   const page = await state.pdf.getPage(state.page);
   if (seq !== renderSeq) return; // 已有更新的翻頁
@@ -66,6 +67,7 @@ async function render() {
     await renderTask.promise.catch(() => {});
     if (seq !== renderSeq) return;
   }
+  const ghost = transition && pageEl.classList.contains('loaded') ? snapshot() : null;
   canvas.width = Math.floor(viewport.width * dpr);
   canvas.height = Math.floor(viewport.height * dpr);
   canvas.style.width = `${Math.floor(viewport.width)}px`;
@@ -78,8 +80,15 @@ async function render() {
     viewport,
     transform: dpr !== 1 ? [dpr, 0, 0, dpr, 0, 0] : null,
   });
-  try { await renderTask.promise; } catch (e) { if (e.name !== 'RenderingCancelledException') throw e; return; }
-  if (seq !== renderSeq) return;
+  try {
+    await renderTask.promise;
+  } catch (e) {
+    ghost?.remove();
+    if (e.name !== 'RenderingCancelledException') throw e;
+    return;
+  }
+  if (seq !== renderSeq) return ghost?.remove();
+  if (ghost) playTransition(ghost, transition);
 
   annotDiv.replaceChildren();
   const layer = new pdfjsLib.AnnotationLayer({
@@ -91,6 +100,98 @@ async function render() {
   if (videosEl.dataset.page !== String(state.page)) renderVideos(); // resize 時不重建，播放不中斷
   pageEl.classList.add('loaded');
   $('page-num').textContent = `${state.page} / ${state.pdf.numPages}`;
+}
+
+// --- 換頁轉場（FR-19）：舊頁拍成 ghost canvas，新頁畫在底下，再用 Web Animations（CSS 屬性動畫）演出 ---
+const SUPPORTED = new Set(['fade', 'push', 'wipe', 'cover', 'pull', 'split', 'zoom', 'cut']);
+const DIRS = { l: [-1, 0], r: [1, 0], u: [0, -1], d: [0, 1], lu: [-1, -1], ru: [1, -1], ld: [-1, 1], rd: [1, 1] };
+let running = [];
+
+/** 往後翻用目標頁的轉場；往前翻倒著演剛離開那頁的轉場。PDF 一律淡入；.pptx 沒設轉場就直接切換 */
+function transitionFor(from, to) {
+  const back = to < from;
+  if (state.meta?.source !== 'pptx') return { type: 'fade', duration: 300, back };
+  const tr = state.meta.pages[(back ? from : to) - 1]?.transition;
+  if (!tr) return null;
+  return SUPPORTED.has(tr.type) ? { ...tr, back } : { type: 'fade', duration: tr.duration, back };
+}
+
+function snapshot() {
+  running.forEach((a) => a.finish()); // 上一個轉場還沒演完：直接跳到結尾
+  const g = document.createElement('canvas');
+  g.className = 'ghost';
+  g.width = canvas.width;
+  g.height = canvas.height;
+  g.style.width = canvas.style.width;
+  g.style.height = canvas.style.height;
+  g.getContext('2d').drawImage(canvas, 0, 0);
+  pageEl.append(g);
+  return g;
+}
+
+function playTransition(ghost, { type, dir, orient, duration, back }) {
+  const opt = { duration, easing: 'ease-in-out', fill: 'forwards' };
+  let [vx, vy] = DIRS[dir] ?? DIRS.l;
+  if (back) [vx, vy] = [-vx, -vy];
+  const move = (x, y) => `translate(${x * 100}%, ${y * 100}%)`;
+  const under = () => ghost.classList.add('under'); // 新頁要蓋在舊頁上面的轉場
+  // split/zoom 的 dir 是 in/out（預設 split=out、zoom=in）；往前翻時反過來
+  const out = ((dir ?? (type === 'zoom' ? 'in' : 'out')) === 'out') !== Boolean(back);
+  const anims = [];
+
+  switch (type) {
+    case 'cut':
+      break;
+    case 'push':
+      anims.push(ghost.animate([{ transform: move(0, 0) }, { transform: move(vx, vy) }], opt));
+      anims.push(canvas.animate([{ transform: move(-vx, -vy) }, { transform: move(0, 0) }], opt));
+      break;
+    case 'cover':
+      under();
+      anims.push(canvas.animate([{ transform: move(-vx, -vy) }, { transform: move(0, 0) }], opt));
+      break;
+    case 'pull':
+      anims.push(ghost.animate([{ transform: move(0, 0) }, { transform: move(vx, vy) }], opt));
+      break;
+    case 'wipe': { // 朝 dir 方向擦去舊頁
+      const side = vx > 0 ? 3 : vx < 0 ? 1 : vy > 0 ? 0 : 2; // inset 的 上 右 下 左
+      const inset = (p) => `inset(${[0, 1, 2, 3].map((i) => (i === side ? `${p}%` : '0')).join(' ')})`;
+      anims.push(ghost.animate([{ clipPath: inset(0) }, { clipPath: inset(100) }], opt));
+      break;
+    }
+    case 'split': {
+      const half = orient === 'horz' ? 'inset(50% 0 50% 0)' : 'inset(0 50% 0 50%)';
+      if (out) { // 新頁從中間打開
+        under();
+        anims.push(canvas.animate([{ clipPath: half }, { clipPath: 'inset(0)' }], opt));
+      } else { // 舊頁往中間收
+        anims.push(ghost.animate([{ clipPath: 'inset(0)' }, { clipPath: half }], opt));
+      }
+      break;
+    }
+    case 'zoom':
+      if (!out) { // in：新頁從小放大
+        under();
+        anims.push(canvas.animate([{ transform: 'scale(.3)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], opt));
+      } else { // out：舊頁放大淡出
+        anims.push(ghost.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.5)', opacity: 0 }], opt));
+      }
+      break;
+    default: // fade 與所有不支援的類型
+      anims.push(ghost.animate([{ opacity: 1 }, { opacity: 0 }], opt));
+  }
+
+  if (!anims.length) return ghost.remove();
+  pageEl.classList.add('transitioning');
+  running = anims;
+  Promise.all(anims.map((a) => a.finished.catch(() => {}))).then(() => {
+    anims.forEach((a) => a.cancel()); // 清掉 fill: forwards 留下的樣式
+    ghost.remove();
+    if (running === anims) {
+      running = [];
+      pageEl.classList.remove('transitioning');
+    }
+  });
 }
 
 // --- 影片疊加（FR-17）。播放狀態只經過 setVideoState / onVideoEvent 兩處 ---
@@ -181,15 +282,31 @@ document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
   if (['ArrowRight', 'ArrowDown', 'PageDown'].includes(e.key)) goToPage(state.page + 1, 'key');
   else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) goToPage(state.page - 1, 'key');
+  else if (e.key === 'b' || e.key === 'B' || e.key === '.') setBlack(blackEl.hidden); // 同 PowerPoint
   else return;
   e.preventDefault();
 });
 
-// 手勢模組只發事件，播放器決定怎麼翻頁
+// --- 雷射筆（FR-12）與黑屏（FR-15）。第二階段收到 pointer 事件時同樣呼叫 setPointer ---
+const pointerEl = $('pointer'), blackEl = $('black');
+
+/** p：{ x, y }（0～1，相對投影片）或 null */
+export function setPointer(p) {
+  pointerEl.hidden = !p;
+  if (p) Object.assign(pointerEl.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%` });
+}
+
+export function setBlack(on) {
+  blackEl.hidden = !on;
+}
+
+// 手勢模組只發事件，播放器決定怎麼做
 document.addEventListener('gesture-action', ({ detail: { action } }) => {
   if (action === 'next') goToPage(state.page + 1, 'gesture');
   else if (action === 'prev') goToPage(state.page - 1, 'gesture');
+  else if (action === 'blackout') setBlack(blackEl.hidden);
 });
+document.addEventListener('gesture-pointer', ({ detail }) => setPointer(detail));
 
 let resizeTimer;
 window.addEventListener('resize', () => {

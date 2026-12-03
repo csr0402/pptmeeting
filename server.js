@@ -76,7 +76,10 @@ app.post('/api/deck', upload.single('file'), async (req, res) => {
     if (meta && meta.pages.length !== pageCount) {
       console.warn(`meta 頁數 ${meta.pages.length} ≠ PDF 頁數 ${pageCount}，以 PDF 為準`);
     }
-    meta = { pages: Array.from({ length: pageCount }, (_, i) => meta?.pages[i] ?? empty()) };
+    meta = {
+      source: ext.slice(1), // 'pdf' | 'pptx'：PDF 一律淡入，.pptx 照原轉場
+      pages: Array.from({ length: pageCount }, (_, i) => meta?.pages[i] ?? empty()),
+    };
     await fs.writeFile(path.join(dir, 'meta.json'), JSON.stringify(meta, null, 2));
     res.json({ deckId, pageCount });
   } catch (e) {
@@ -100,4 +103,10 @@ app.use('/pdfjs', express.static(path.join(import.meta.dirname, 'node_modules/pd
 app.use('/mediapipe', express.static(path.join(import.meta.dirname, 'node_modules/@mediapipe/tasks-vision')));
 app.use(express.static(path.join(import.meta.dirname, 'public')));
 
-app.listen(config.port, () => console.log(`http://localhost:${config.port}/`));
+app.listen(config.port, (err) => {
+  if (err) {
+    console.error(err.code === 'EADDRINUSE' ? `port ${config.port} 已被使用（是不是已經開了一個 server？）` : err);
+    process.exit(1);
+  }
+  console.log(`http://localhost:${config.port}/`);
+});

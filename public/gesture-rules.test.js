@@ -113,7 +113,7 @@ test('傾斜翻頁：鎖定時不動作；明確握拳不算；傾角不夠不�
   const r = createRules(CFG), clock = { t: 0 };
   assert.deepEqual(feed(r, clock, { n: 30, tilt: 45 }), [], '鎖定中');
   const u = unlocked();
-  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 45, gesture: 'Closed_Fist' }), [], '握拳傾斜');
+  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 45, gesture: 'Closed_Fist' }), ['blackout'], '握拳傾斜：只黑屏、不翻頁');
   feed(u.r, u.clock, { n: 5, hand: false });
   assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 25 }), [], '只傾 25°');
 });
@@ -126,6 +126,35 @@ test('傾斜翻頁後扶正停住不會鎖定；傾斜時不累計停留時間',
   const r2 = createRules(CFG), c2 = { t: 0 };
   assert.deepEqual(feed(r2, c2, { n: 60, tilt: 45 }), [], '鎖定時傾斜停 2 秒不會解鎖');
   assert.deepEqual(feed(r2, c2, { n: 40, tilt: 20 }), ['unlock'], '自然的 20° 仍可解鎖');
+});
+
+test('握拳黑屏：握一次觸發一次，放開再握才會再觸發；鎖定時不動作；信心值低不算', () => {
+  const r = createRules(CFG), c = { t: 0 };
+  assert.deepEqual(feed(r, c, { n: 30, gesture: 'Closed_Fist' }), [], '鎖定中');
+  const { r: u, clock } = unlocked();
+  assert.deepEqual(feed(u, clock, { n: 60, gesture: 'Closed_Fist' }), ['blackout'], '握 2 秒只觸發一次');
+  feed(u, clock, { n: 5, hand: false });
+  clock.t += 1000;
+  assert.deepEqual(feed(u, clock, { n: 10, gesture: 'Closed_Fist' }), ['blackout'], '放開再握');
+  feed(u, clock, { n: 5, hand: false });
+  clock.t += 1000;
+  assert.deepEqual(feed(u, clock, { n: 10, gesture: 'Closed_Fist', score: 0.6 }), []);
+});
+
+test('食指指向：解鎖且確認 Pointing_Up 才顯示雷射筆；指著不會自動鎖回', () => {
+  const r = createRules(CFG), c = { t: 0 };
+  let out;
+  for (let i = 0; i < 10; i++) { c.t += DT; out = r.update({ t: c.t, gesture: 'Pointing_Up', score: 0.9, wrist: { x: 0.5, y: 0.5 } }); }
+  assert.equal(out.pointing, false, '鎖定中');
+  const { r: u, clock } = unlocked();
+  const pts = [];
+  for (let i = 0; i < 400; i++) { // 指 13 秒，超過自動鎖回的 10 秒
+    clock.t += DT;
+    pts.push(u.update({ t: clock.t, gesture: 'Pointing_Up', score: 0.9, wrist: { x: 0.5, y: 0.5 } }).pointing);
+  }
+  assert.deepEqual(pts.slice(0, 4), [false, false, false, false], '前 4 幀還沒確認');
+  assert.ok(pts.slice(4).every(Boolean));
+  assert.equal(u.locked, false);
 });
 
 test('冷卻 800 ms 內不會翻第二頁', () => {
@@ -150,7 +179,7 @@ test('解鎖後只看方向：揮動中手掌轉向（None、低信心值）照�
 
 test('swipePalmRatio > 0 時恢復規格書的「手掌張開才判斷」', () => {
   const { r, clock } = unlocked({ ...CFG, swipePalmRatio: 0.6 });
-  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'Closed_Fist' }), [], '握拳擺手');
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4, gesture: 'Pointing_Up' }), [], '指著擺手');
   feed(r, clock, { n: 5, hand: false });
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.4 }), ['next']);
 });

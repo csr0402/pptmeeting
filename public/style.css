@@ -10,7 +10,16 @@ body { display: flex; flex-direction: column; }
 #page-num { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
 
 #stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
-#page { position: relative; box-shadow: 0 4px 24px #000a; }
+#page { position: relative; box-shadow: 0 4px 24px #000a; overflow: hidden; isolation: isolate; background: #000; }
+#page .ghost { position: absolute; left: 0; top: 0; z-index: 2; }
+#page .ghost.under { z-index: -1; }
+#canvas { position: relative; }
+#pointer { position: absolute; z-index: 3; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, #ff2a2a 0 40%, #ff2a2a88 60%, transparent 72%); box-shadow: 0 0 12px 4px #ff000088; }
+#pointer[hidden], #black[hidden] { display: none; }
+#stage { position: relative; }
+#black { position: absolute; inset: 0; background: #000; z-index: 5; }
+#page.transitioning #annotations, #page.transitioning #videos { visibility: hidden; }
 #page:not(.loaded) { display: none; }
 #canvas { display: block; }
 #annotations { position: absolute; inset: 0; }

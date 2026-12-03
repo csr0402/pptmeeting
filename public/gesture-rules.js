@@ -54,7 +54,8 @@ export function createRules(cfg) {
 
   /**
    * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
-   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | null
+   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'blackout' | null
+   * pointing：是否顯示雷射筆（解鎖且確認為 Pointing_Up）
    */
   function update({ t, gesture, score, wrist, tilt = 0 }) {
     let action = null;
@@ -74,7 +75,16 @@ export function createRules(cfg) {
     const palm = gesture === 'Open_Palm' && score >= cfg.palmMinConfidence;
     const g = palm ? 'Open_Palm' : score >= cfg.minConfidence ? gesture : 'None';
     s.run = s.run.g === g ? { g, n: s.run.n + 1 } : { g, n: 1 };
+    const prevStable = s.stable;
     if (s.run.n >= cfg.stableFrames) s.stable = g;
+
+    // 握拳 → 黑屏切換（FR-15）：「變成」握拳的那一幀觸發；要先放開（換手勢或放下手）才能再觸發
+    if (!action && !s.locked && t >= s.cooldownUntil && s.stable === 'Closed_Fist' && prevStable !== 'Closed_Fist') {
+      action = act('blackout', t);
+    }
+    // 食指指向 → 雷射筆（FR-12）；指著的時候算「有動作」，不會自動鎖回
+    const pointing = !s.locked && s.stable === 'Pointing_Up';
+    if (pointing) s.lastActivity = t;
 
     // 揮手軌跡：只看手掌張開的幀佔比
     s.trail.push({ t, x: wrist.x, y: wrist.y, palm: g === 'Open_Palm' });
@@ -124,7 +134,7 @@ export function createRules(cfg) {
       s.hold = null;
     }
 
-    return { action, locked: s.locked, stable: s.stable, holdProgress, swipe: s.peak };
+    return { action, locked: s.locked, stable: s.stable, holdProgress, swipe: s.peak, pointing };
   }
 
   return { update, get locked() { return s.locked; } };

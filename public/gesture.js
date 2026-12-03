@@ -25,6 +25,11 @@ export const CONFIG = {
   palmHoldMs: 1000,             // 張開手掌停留多久切換鎖定
   palmHoldMaxMove: 0.05,        // 停留期間手腕可移動的範圍（畫面寬比例），超過就重算
 
+  // 雷射筆：攝影機畫面中間這塊區域對應到整張投影片，手不用伸到畫面邊緣
+  pointerRegion: { x0: 0.2, x1: 0.8, y0: 0.15, y1: 0.75 }, // 鏡像後的畫面比例
+  pointerSmoothing: 0.5,        // 0 = 不平滑，越接近 1 越穩但越慢
+  pointerMaxHz: 20,             // 規格書：雷射筆最多 20 次/秒
+
   // 傾斜翻頁：張開手掌往講者右邊傾斜 → 下一頁，往左 → 上一頁
   tiltEnabled: true,
   tiltAngle: 35,                // 傾斜超過幾度算數（連續 stableFrames 幀）
@@ -143,6 +148,7 @@ async function stepFile() {
 export function stopGesture(errorMsg) {
   const wasRunning = running;
   running = false;
+  updatePointer(null);
   video.srcObject?.getTracks().forEach((t) => t.stop());
   video.srcObject = null;
   if (video.src) {
@@ -186,8 +192,9 @@ function processFrame(t, mediaTime) {
     fps,
     inferMs,
   };
-  const { action, locked, stable, holdProgress, swipe } = rules.update(frame);
+  const { action, locked, stable, holdProgress, swipe, pointing } = rules.update(frame);
   Object.assign(frame, { action, locked, stable });
+  updatePointer(pointing ? frame.indexTip : null);
 
   draw(shown);
   label.textContent = frame.gesture
@@ -224,11 +231,30 @@ function draw(hand) {
   drawer.drawLandmarks(hand, { color: '#ff3366', lineWidth: 1, radius: 3 });
 }
 
+// 雷射筆：食指指尖 → 投影片 0～1 座標，平滑後以最多 pointerMaxHz 發出 gesture-pointer（null = 隱藏）
+let pointer = null, lastPointerSent = 0;
+function updatePointer(tip) {
+  const now = performance.now();
+  if (!tip) {
+    if (pointer) document.dispatchEvent(new CustomEvent('gesture-pointer', { detail: null }));
+    pointer = null;
+    return;
+  }
+  const { x0, x1, y0, y1 } = CONFIG.pointerRegion;
+  const clamp = (v) => Math.min(1, Math.max(0, v));
+  const target = { x: clamp((1 - tip.x - x0) / (x1 - x0)), y: clamp((tip.y - y0) / (y1 - y0)) }; // 1 - x：鏡像，手往右點往右
+  const k = pointer ? CONFIG.pointerSmoothing : 0;
+  pointer = { x: pointer ? pointer.x * k + target.x * (1 - k) : target.x, y: pointer ? pointer.y * k + target.y * (1 - k) : target.y };
+  if (now - lastPointerSent < 1000 / CONFIG.pointerMaxHz) return;
+  lastPointerSent = now;
+  document.dispatchEvent(new CustomEvent('gesture-pointer', { detail: { ...pointer } }));
+}
+
 function showLock(locked) {
   cam.classList.toggle('locked', locked);
 }
 
-const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定' };
+const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', blackout: '⬛ 黑屏切換' };
 let flashTimer;
 function flash(action) {
   actionEl.textContent = ACTION_TEXT[action] ?? action;

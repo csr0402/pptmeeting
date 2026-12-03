@@ -5,6 +5,7 @@
 |---|---|---|
 | `links-test.pdf` | `node samples/make-test-pdf.js` | 5 頁 PDF；第 1 頁有外部連結與「跳到第 4 頁」內部連結（FR-16） |
 | `video-test.pptx` | `python samples/make-video-pptx.py`（需 ffmpeg） | 5 張投影片（第 2 張隱藏且含影片）→ 4 頁；右下一支影片、兩支影片、YouTube 線上影片（FR-17）。`npm test` 會用它檢查解析結果 |
+| `transition-test.pptx` | `python samples/make-transition-pptx.py` | 11 頁：無轉場、fade、push、wipe、cover（斜向）、pull、split、zoom、cut、p14 vortex（不支援 → 淡入）、包在 mc:AlternateContent 的 push（FR-19）。`npm test` 會檢查解析結果 |
 | `chinese-30.pptx` | `python samples/make-test-pptx.py`（需 `pip install python-pptx`） | 30 頁、5 種中文字型（含一個未安裝字型）、第 5 頁隱藏 → PDF 應為 29 頁（FR-06、T-02、中文字型風險） |
 
 ## 請自己用 PowerPoint 準備的
