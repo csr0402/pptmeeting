@@ -23,6 +23,8 @@
       <option value="off">關閉</option>
     </select>
     <label id="portrait-opacity-wrap" title="人像透明度（[ ]）">透明度 <input type="range" id="portrait-opacity" min="0" max="100" step="5" value="100"></label>
+    <button id="annotate-toggle" aria-pressed="false" title="批註模式：滑鼠或食指畫筆（A）">✏ 批註</button>
+    <button id="ink-clear" title="清除所有筆跡（C）">清除筆跡</button>
     <button id="debug-toggle" aria-pressed="false">除錯</button>
     <button id="prev" title="上一頁（←）">◀</button>
     <span id="page-num">– / –</span>
@@ -33,10 +35,17 @@
       <canvas id="canvas"></canvas>
       <div id="annotations" class="annotationLayer"></div>
       <div id="videos"></div>
+      <canvas id="ink"></canvas>
       <canvas id="portrait" hidden></canvas>
       <div id="pointer" hidden></div>
     </div>
     <div id="black" hidden></div>
+    <div id="mode-menu" hidden>
+      <div data-mode="normal">普通</div>
+      <div data-mode="annotate">✏ 批註</div>
+      <div data-mode="clear">🧽 清除</div>
+      <p>傾斜手掌左右選，握拳確認，再比 ✌ 取消</p>
+    </div>
   </main>
   <aside id="cam">
     <div id="cam-view">
@@ -86,5 +95,6 @@
   <script type="module" src="/gesture.js"></script>
   <script type="module" src="/debug.js"></script>
   <script type="module" src="/segment.js"></script>
+  <script type="module" src="/annotate.js"></script>
 </body>
 </html>

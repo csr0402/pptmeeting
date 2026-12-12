@@ -44,6 +44,10 @@ export const CONFIG = {
                                 //（揮動時手掌會轉向、信心值掉，規格書的「手掌張開才判斷」實測太難觸發）
   swipeMinHorizontal: 2,        // 水平位移至少是垂直位移的幾倍，擋掉斜向放下手臂
 
+  // 模式選單：比 ✌（Victory）叫出「普通｜批註｜清除」，傾斜移游標、握拳確認（public/annotate.js）
+  menuEnabled: true,
+  menuTimeoutMs: 6000,          // 選單幾毫秒沒操作自動關閉
+
   // 人像疊加（FR-20～23，public/segment.js 使用）
   portrait: {
     modelUrl: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite',
@@ -260,8 +264,8 @@ function processFrame(t, mediaTime) {
     fps,
     inferMs,
   };
-  const { action, locked, stable, holdProgress, swipe, pointing } = rules.update(frame);
-  Object.assign(frame, { action, locked, stable });
+  const { action, locked, stable, holdProgress, swipe, pointing, menu } = rules.update(frame);
+  Object.assign(frame, { action, locked, stable, menu });
   updatePointer(pointing ? frame.indexTip : null);
 
   draw(shown);
@@ -322,7 +326,8 @@ function showLock(locked) {
   cam.classList.toggle('locked', locked);
 }
 
-const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', blackout: '⬛ 黑屏切換' };
+const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', blackout: '⬛ 黑屏切換',
+  menuOpen: '✌ 模式選單', menuLeft: '◀', menuRight: '▶', menuClose: '選單關閉', modeNormal: '普通模式', modeAnnotate: '✏ 批註模式', clearInk: '🧽 清除筆跡' };
 let flashTimer;
 function flash(action) {
   actionEl.textContent = ACTION_TEXT[action] ?? action;

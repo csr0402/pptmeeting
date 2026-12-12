@@ -61,3 +61,19 @@ body:not(.gesture-on) #cam { display: none; }
 #dbg-stats { font-variant-numeric: tabular-nums; opacity: .85; }
 
 #videos .video-error { display: grid; place-items: center; color: #fff; font-size: 14px; padding: 8px; text-align: center; }
+
+/* 批註：筆跡在投影片（含超連結、影片）之上、人像之下；批註模式才接收滑鼠 */
+#ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
+body.annotating #ink { pointer-events: auto; cursor: crosshair; }
+#page.transitioning #ink { visibility: hidden; }
+#annotate-toggle[aria-pressed="true"] { background: #c62828; color: #fff; }
+
+/* 模式選單（比 ✌ 叫出） */
+#mode-menu { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap;
+  justify-content: center; gap: 16px; padding: 16px 20px 10px; background: #000c; border-radius: 14px; pointer-events: none; }
+#mode-menu[hidden] { display: none; }
+#mode-menu > div { min-width: 120px; padding: 14px 18px; border-radius: 10px; border: 3px solid #555; text-align: center;
+  font-size: 24px; font-weight: bold; color: #ccc; }
+#mode-menu > div.current::after { content: "（目前）"; display: block; font-size: 13px; font-weight: normal; }
+#mode-menu > div.selected { border-color: #ffc107; color: #fff; background: #ffc10733; }
+#mode-menu p { flex-basis: 100%; margin: 0; text-align: center; font-size: 13px; opacity: .8; }

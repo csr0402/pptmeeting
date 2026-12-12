@@ -8,6 +8,7 @@ const CFG = {
   palmHoldMs: 1000, palmHoldMaxMove: 0.05,
   swipeEnabled: true, swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0, swipeMinHorizontal: 2,
   tiltEnabled: true, tiltAngle: 35, tiltNeutral: 15,
+  menuEnabled: true, menuTimeoutMs: 6000,
 };
 const DT = 1000 / 30;
 
@@ -193,4 +194,51 @@ test('10 秒沒動作自動鎖回', () => {
 test('解鎖狀態下再停留 1 秒會鎖定', () => {
   const { r, clock } = unlocked();
   assert.deepEqual(feed(r, clock, { n: 40 }), ['lock']);
+});
+
+// 模式選單：比 ✌ 叫出，傾斜移游標（普通｜批註｜清除），握拳確認
+const pass = (clock) => { clock.t += CFG.cooldownMs; };
+
+test('比 ✌ 開選單，游標在中間；握拳確認＝批註模式，不會黑屏', () => {
+  const { r, clock } = unlocked();
+  assert.deepEqual(feed(r, clock, { n: 10, gesture: 'Victory' }), ['menuOpen']);
+  pass(clock);
+  const actions = feed(r, clock, { n: 10, gesture: 'Closed_Fist' });
+  assert.deepEqual(actions, ['modeAnnotate']);
+});
+
+test('選單開著時傾斜只移游標不翻頁，到底停住；確認後選單關閉', () => {
+  const { r, clock } = unlocked();
+  feed(r, clock, { n: 10, gesture: 'Victory' });
+  pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: -45 }), ['menuLeft']);  // → 普通
+  feed(r, clock, { n: 5, tilt: 0 }); pass(clock);                        // 扶正才能再觸發
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: -45 }), ['menuLeft']);  // 已在最左，停在普通
+  pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, gesture: 'Closed_Fist' }), ['modeNormal']);
+  feed(r, clock, { n: 5, hand: false }); pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['next'], '選單關了，傾斜恢復翻頁');
+});
+
+test('往右兩格＝清除；選單開著不能揮手翻頁、不切換鎖定', () => {
+  const { r, clock } = unlocked();
+  feed(r, clock, { n: 10, gesture: 'Victory' });
+  pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 60 }), [], '舉手掌 2 秒不會鎖定');
+  assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.3 }), [], '揮手不翻頁');
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['menuRight']);
+  pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, gesture: 'Closed_Fist' }), ['clearInk']);
+});
+
+test('選單：再比 ✌ 關閉；太久沒動作自動關閉；鎖定時比 ✌ 沒反應', () => {
+  const { r, clock } = unlocked();
+  feed(r, clock, { n: 10, gesture: 'Victory' });
+  feed(r, clock, { n: 5, hand: false }); pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, gesture: 'Victory' }), ['menuClose']);
+  feed(r, clock, { n: 5, hand: false }); pass(clock);
+  feed(r, clock, { n: 10, gesture: 'Victory' });
+  assert.deepEqual(feed(r, clock, { n: 200, hand: false }), ['menuClose']); // 6 秒後
+  const locked = createRules(CFG), c = { t: 0 };
+  assert.deepEqual(feed(locked, c, { n: 10, gesture: 'Victory' }), []);
 });

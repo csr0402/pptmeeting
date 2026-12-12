@@ -4,6 +4,10 @@
 // 座標：wrist.x 是 MediaPipe 原始座標（未鏡像）。講者往「自己的右邊」揮，
 // 在原始畫面中手是往左移，x 變小 → next。
 
+/** 模式選單的選項，由左到右（畫面上也照這個順序排） */
+export const MENU = ['normal', 'annotate', 'clear'];
+const MENU_ACTION = { normal: 'modeNormal', annotate: 'modeAnnotate', clear: 'clearInk' };
+
 /** cfg 傳 CONFIG 物件本身，每幀現讀，執行中改值立即生效 */
 export function createRules(cfg) {
   const s = {
@@ -16,6 +20,7 @@ export function createRules(cfg) {
     trail: [],               // 最近 swipeWindowMs 的手腕 { t, x, palm }
     tiltRun: { dir: 0, n: 0 }, // 連續傾斜同一方向的幀數
     tiltArmed: true,           // 扶正後才能再觸發傾斜翻頁
+    menu: null,                // 模式選單（比 ✌ 叫出）{ choice: MENU 其中一個, lastAt }
   };
 
   function reset() {
@@ -54,21 +59,29 @@ export function createRules(cfg) {
 
   /**
    * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
-   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'blackout' | null
-   * pointing：是否顯示雷射筆（解鎖且確認為 Pointing_Up）
+   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'blackout'
+   *       | 'menuOpen' | 'menuLeft' | 'menuRight' | 'menuClose' | 'modeNormal' | 'modeAnnotate' | 'clearInk' | null
+   * pointing：是否顯示雷射筆／畫筆（解鎖且確認為 Pointing_Up）
+   * menu：模式選單開著時 { choice }，否則 null。選單開著時傾斜＝游標左右移一格、握拳＝確認，不會翻頁或黑屏
    */
   function update({ t, gesture, score, wrist, tilt = 0 }) {
     let action = null;
 
     if (!s.locked && t - s.lastActivity > cfg.autoLockMs) {
       s.locked = true;
+      s.menu = null;
       action = 'autoLock';
     }
+    if (!action && s.menu && t - s.menu.lastAt > cfg.menuTimeoutMs) { // 選單太久沒操作就關掉
+      s.menu = null;
+      action = 'menuClose';
+    }
+    const menuOut = () => (s.menu ? { choice: s.menu.choice } : null);
 
     if (!gesture || !wrist) { // 沒偵測到手：清空狀態
       reset();
       if (s.peak && s.peak.reason !== '觸發' && !s.peak.lost) s.peak = { ...s.peak, lost: true, reason: `${s.peak.reason}，之後手消失` };
-      return { action, locked: s.locked, stable: null, holdProgress: 0, swipe: s.peak };
+      return { action, locked: s.locked, stable: null, holdProgress: 0, swipe: s.peak, menu: menuOut() };
     }
 
     // 靜態手勢：信心值門檻 + 連續幀數。Open_Palm 另有較低門檻（停留 1 秒、揮手位移本身已防誤觸）
@@ -78,9 +91,21 @@ export function createRules(cfg) {
     const prevStable = s.stable;
     if (s.run.n >= cfg.stableFrames) s.stable = g;
 
-    // 握拳 → 黑屏切換（FR-15）：「變成」握拳的那一幀觸發；要先放開（換手勢或放下手）才能再觸發
-    if (!action && !s.locked && t >= s.cooldownUntil && s.stable === 'Closed_Fist' && prevStable !== 'Closed_Fist') {
-      action = act('blackout', t);
+    const became = (name) => s.stable === name && prevStable !== name; // 「變成」這個手勢的那一幀
+    const ready = !action && !s.locked && t >= s.cooldownUntil;
+    // 比 ✌ → 開啟模式選單；選單開著時再比一次 → 關閉
+    if (cfg.menuEnabled && ready && became('Victory')) {
+      if (s.menu) { s.menu = null; action = act('menuClose', t); }
+      else { s.menu = { choice: MENU[1], lastAt: t }; action = act('menuOpen', t); } // 游標從中間開始
+    }
+    // 握拳：選單開著 → 確認選擇；否則 → 黑屏切換（FR-15）。要先放開才能再觸發
+    if (ready && !action && became('Closed_Fist')) {
+      if (s.menu) {
+        action = act(MENU_ACTION[s.menu.choice], t);
+        s.menu = null;
+      } else {
+        action = act('blackout', t);
+      }
     }
     // 食指指向 → 雷射筆（FR-12）；指著的時候算「有動作」，不會自動鎖回
     const pointing = !s.locked && s.stable === 'Pointing_Up';
@@ -98,7 +123,14 @@ export function createRules(cfg) {
     const dir = tilted && !otherGesture ? Math.sign(tilt) : 0;
     s.tiltRun = dir && dir === s.tiltRun.dir ? { dir, n: s.tiltRun.n + 1 } : { dir, n: dir ? 1 : 0 };
     if (cfg.tiltEnabled && !action && !s.locked && t >= s.cooldownUntil && s.tiltArmed && s.tiltRun.n >= cfg.stableFrames) {
-      action = act(dir > 0 ? 'next' : 'prev', t);
+      if (s.menu) { // 選單：往講者右邊傾斜＝游標右移一格，左邊＝左移（到底就停住）
+        const i = Math.min(MENU.length - 1, Math.max(0, MENU.indexOf(s.menu.choice) + dir));
+        s.menu.choice = MENU[i];
+        s.menu.lastAt = t;
+        action = act(dir > 0 ? 'menuRight' : 'menuLeft', t);
+      } else {
+        action = act(dir > 0 ? 'next' : 'prev', t);
+      }
       s.tiltArmed = false;
       s.hold = { t, x: wrist.x, y: wrist.y, fired: true }; // 扶正後停著不會被當成「停留切換鎖定」
     }
@@ -106,7 +138,7 @@ export function createRules(cfg) {
     const sw = detectSwipe(t, wrist.x, wrist.y);
     // 保留最近 1.5 秒內最大的一次嘗試，讓人看得到數字
     if (!s.peak || t - s.peak.t > 1500 || Math.abs(sw.dx) >= Math.abs(s.peak.dx)) s.peak = { ...sw, t };
-    if (cfg.swipeEnabled && !action && sw.action) {
+    if (cfg.swipeEnabled && !action && sw.action && !s.menu) {
       action = act(sw.action, t);
       s.peak = { ...sw, t, reason: '觸發' };
       s.trail = [];
@@ -116,7 +148,7 @@ export function createRules(cfg) {
 
     // 張開手掌停留 → 切換鎖定。手移動超過範圍就重新計時；觸發一次後要換手勢或放下手才能再觸發
     let holdProgress = 0;
-    if (s.stable === 'Open_Palm' && tilted) {
+    if (s.stable === 'Open_Palm' && (tilted || s.menu)) { // 選單開著時不切換鎖定
       if (s.hold && !s.hold.fired) s.hold = null; // 手傾斜時不累計停留時間
     } else if (s.stable === 'Open_Palm') {
       const h = s.hold;
@@ -134,7 +166,7 @@ export function createRules(cfg) {
       s.hold = null;
     }
 
-    return { action, locked: s.locked, stable: s.stable, holdProgress, swipe: s.peak, pointing };
+    return { action, locked: s.locked, stable: s.stable, holdProgress, swipe: s.peak, pointing, menu: menuOut() };
   }
 
   return { update, get locked() { return s.locked; } };
