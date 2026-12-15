@@ -16,7 +16,8 @@
     <button id="meeting-create" title="產生分享連結，其他人用連結加入">建立會議</button>
     <button id="meeting-copy">複製連結</button>
     <button id="meeting-leave">離開</button>
-    <span id="peers"></span>
+    <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
+    <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
     <span id="status"></span>
     <span class="spacer"></span>
     <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
@@ -34,6 +35,8 @@
     <span id="page-num">– / –</span>
     <button id="next" title="下一頁（→）">▶</button>
   </header>
+  <div id="content">
+  <section id="tiles" aria-label="與會者"></section>
   <main id="stage">
     <div id="page">
       <canvas id="canvas"></canvas>
@@ -51,6 +54,7 @@
       <p>傾斜手掌左右選，握拳確認，再比 ✌ 取消</p>
     </div>
   </main>
+  </div>
   <aside id="cam">
     <div id="cam-view">
       <video id="cam-video" playsinline muted></video>
@@ -99,6 +103,8 @@
     <h2>手勢簡報會議</h2>
     <form id="join-form">
       <label>顯示名稱 <input id="join-name" maxlength="20" required autocomplete="off"></label>
+      <label><input type="checkbox" id="join-cam"> 開啟鏡頭</label>
+      <label><input type="checkbox" id="join-mic"> 開啟麥克風</label>
       <button type="submit">加入會議</button>
     </form>
     <p id="join-msg" role="status"></p>

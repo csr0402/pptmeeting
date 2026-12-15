@@ -1,13 +1,14 @@
-// 會議：建立／加入、人員列表、簡報同步（規格書第 7 節）。
+// 會議：建立／加入、簡報同步（規格書第 7 節）。視訊語音在 rtc.js。
 // 講者：聽播放器與批註發出的 DOM 事件，轉送到伺服器。與會者：收到事件後呼叫播放器的函式，自己不能控制簡報。
 import {
   state, loadDeck, goToPage, setVideoState, setPointer, setBlack, isBlack, setReadOnly, resendVideos,
 } from './player.js';
 import { addInk, clearInk, loadInk, getInk } from './annotate.js';
+import { enter, addPeer, removePeer, setPeerState, onSignal, leaveCall, setCam, setMic, wanted } from './rtc.js';
 
 const { io } = globalThis; // /socket.io/socket.io.js
 const $ = (id) => document.getElementById(id);
-const statusEl = $('status'), peersEl = $('peers'), dialog = $('join-dialog'), joinMsg = $('join-msg'), joinForm = $('join-form');
+const statusEl = $('status'), dialog = $('join-dialog'), joinMsg = $('join-msg'), joinForm = $('join-form');
 const createBtn = $('meeting-create'), copyBtn = $('meeting-copy'), leaveBtn = $('meeting-leave');
 
 let socket = null;
@@ -15,6 +16,7 @@ let me = null;       // { roomId, name, hostToken }
 let joined = false;
 let finished = false; // 會議結束或被取代：不再重連
 let synced = false;  // 講者：本機狀態已經跟伺服器一致過（斷線重連時以本機為準）
+let mediaStarted = false;
 const peers = new Map();
 // 會議目前的簡報狀態；簡報還在載入時先記在這裡，載完再套用
 const room = { deckId: null, page: 1, video: null, videoAt: 0 };
@@ -44,8 +46,14 @@ function connect() {
   socket.on('room-state', async (s) => {
     peers.clear();
     for (const p of s.peers) peers.set(p.peerId, p);
-    peers.set(socket.id, { peerId: socket.id, name: me.name, host: isHost() });
-    showPeers();
+    const self = { peerId: socket.id, name: me.name, host: isHost() };
+    enter({ socket, self, peers: s.peers, ice: s.iceServers });
+    peers.set(socket.id, self);
+    if (!mediaStarted) { // 斷線重連時沿用原本的鏡頭與麥克風
+      mediaStarted = true;
+      if (wanted('cam')) setCam(true);
+      if (wanted('mic')) setMic(true);
+    }
     statusEl.textContent = idleText();
     // 講者剛建立會議或斷線重連：本機的簡報就是會議的簡報，以本機為準
     if (isHost() && state.deckId && state.deckId === s.deckId) {
@@ -60,13 +68,16 @@ function connect() {
     await applyDeck();
   });
 
-  socket.on('peer-joined', (p) => { peers.set(p.peerId, p); showPeers(); notify(`${p.name} 加入了`); });
+  socket.on('peer-joined', (p) => { peers.set(p.peerId, p); addPeer(p); notify(`${p.name} 加入了`); });
   socket.on('peer-left', (p) => {
     peers.delete(p.peerId);
-    showPeers();
+    removePeer(p.peerId);
     notify(p.host ? '講者離線了' : `${p.name} 離開了`);
     if (p.host) setPointer(null);
   });
+
+  socket.on('media-state', setPeerState);
+  socket.on('signal', onSignal);
 
   socket.on('deck-loaded', ({ deckId }) => {
     Object.assign(room, { deckId, page: 1 });
@@ -144,15 +155,6 @@ function pushLocalState() {
 }
 
 // --- 介面 ---
-function showPeers() {
-  const list = [...peers.values()].sort((a, b) => b.host - a.host);
-  peersEl.replaceChildren(`👥 ${list.length} `, ...list.map((p) => {
-    const el = document.createElement('span');
-    el.textContent = `${p.host ? '🎤 ' : ''}${p.name}${p.peerId === socket.id ? '（我）' : ''}`;
-    return el;
-  }));
-}
-
 /** 沒有新通知時狀態列顯示什麼 */
 function idleText() {
   if (isHost()) return '';
@@ -180,6 +182,7 @@ function finish(text) {
   finished = true;
   joined = false;
   socket?.disconnect();
+  leaveCall();
   sessionStorage.removeItem(tokenKey(me.roomId));
   joinForm.hidden = true;
   $('join-end').hidden = false;
@@ -236,6 +239,7 @@ joinForm.addEventListener('submit', (e) => {
   const name = $('join-name').value.trim();
   if (!name || socket) return;
   localStorage.setItem('name', name);
+  for (const k of ['cam', 'mic']) sessionStorage.setItem(k, $(`join-${k}`).checked ? '1' : '0');
   joinMsg.textContent = '加入中…';
   start({ roomId, name });
 });
@@ -256,6 +260,7 @@ if (roomId) {
   } else {
     setReadOnly(true);
     $('join-name').value = localStorage.getItem('name') ?? '';
+    for (const k of ['cam', 'mic']) $(`join-${k}`).checked = wanted(k);
     dialog.showModal();
   }
 }

@@ -5,5 +5,11 @@ export default {
   sofficePath: 'C:\\Program Files\\LibreOffice\\program\\soffice.exe',
   convertTimeoutMs: 120_000,
   maxUploadMB: 50,
+  // 視訊連線：STUN 用來查自己的對外位址；網路擋直連時要加 TURN 中繼（帳密用環境變數，不要寫進程式碼）
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    ...(process.env.TURN_URL
+      ? [{ urls: process.env.TURN_URL.split(','), username: process.env.TURN_USER, credential: process.env.TURN_PASS }] : []),
+  ],
   decksDir: import.meta.dirname + '/decks',
 };

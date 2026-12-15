@@ -101,15 +101,25 @@ let source = 'camera'; // 'camera' 或影片檔名
 let starting = false;
 
 // --- 共用攝影機：手勢與人像用同一個 video 元素與串流，任一方需要就開，都不需要才關 ---
-const owners = new Set(); // 'gesture' | 'portrait'
+const owners = new Set(); // 'gesture' | 'portrait' | 'call'
+let opening = null; // 正在開啟中的 Promise：同時有兩方要用時只開一次
 let camLoop = false;
 let frameNo = 0;
 
-async function openCamera() {
+function openCamera() {
+  return opening ??= startCamera().finally(() => { opening = null; });
+}
+
+async function startCamera() {
   if (video.srcObject) return;
-  video.srcObject = await navigator.mediaDevices.getUserMedia({
-    video: { width: CONFIG.camera.width, height: CONFIG.camera.height }, audio: false,
+  const stream = await navigator.mediaDevices.getUserMedia({
+    video: { width: CONFIG.camera.width, height: CONFIG.camera.height, facingMode: 'user' }, audio: false,
   });
+  if (!owners.size) { // 等待授權時要用的人都關掉了
+    stream.getTracks().forEach((t) => t.stop());
+    throw new Error('已取消');
+  }
+  video.srcObject = stream;
   await video.play();
   camLoop = true;
   video.requestVideoFrameCallback(onCameraFrame);

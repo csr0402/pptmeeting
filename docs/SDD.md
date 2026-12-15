@@ -202,8 +202,9 @@ Dec 1, 2026 · @yen
 | 事件 | 方向 | 內容 | 說明 |
 | --- | --- | --- | --- |
 | join | 用戶 → 伺服器 | { roomId, name, hostToken? } | 加入會議；講者帶 hostToken。失敗時 ack 回傳 { error } |
-| peer-joined / peer-left | 伺服器 → 全部 | { peerId, name, host } | 人員變動 |
-| signal | 雙向轉發 | { to, sdp 或 candidate } | WebRTC 連線交換 |
+| peer-joined / peer-left | 伺服器 → 全部 | { peerId, name, host, cam, mic } | 人員變動 |
+| signal | 雙向轉發 | 送出 { to, sdp 或 candidate }，收到 { from, sdp 或 candidate } | WebRTC 連線交換；只轉給同會議的人，由後加入的人發 offer |
+| media-state | 用戶 → 伺服器 → 全部 | 送出 { cam, mic }，收到 { peerId, cam, mic } | 鏡頭、麥克風開關狀態 |
 | deck-loaded | 伺服器 → 全部 | { deckId, pageCount } | 簡報處理完成 |
 | slide-change | 講者 → 伺服器 → 全部 | { page, source: "gesture" 或 "key" } | 翻頁 |
 | pointer | 講者 → 全部 | { x, y }（0～1 比例座標）或 null | 雷射筆，最多 20 次/秒 |
@@ -213,7 +214,7 @@ Dec 1, 2026 · @yen
 | ink-clear | 講者 → 伺服器 → 全部 | null | 清除所有筆跡 |
 | end-room / room-ended | 講者 → 伺服器 / 伺服器 → 全部 | 無 | 結束會議 |
 | replaced | 伺服器 → 講者的舊連線 | 無 | 講者在別處重新加入，舊連線離線 |
-| room-state | 伺服器 → 新加入者 | { peers, deckId, pageCount, page, video, black, ink } | 後加入者同步 |
+| room-state | 伺服器 → 新加入者 | { peers, deckId, pageCount, page, video, black, ink, iceServers } | 後加入者同步；iceServers 為 STUN／TURN 設定 |
 
 伺服器只接受持有 hostToken 的連線發出 slide-change、pointer、video-state、black、ink、ink-clear 與 end-room，其他人無法控制簡報。會議狀態只存在伺服器記憶體；沒有人在的會議保留 10 分鐘。每場最多 4 人，其中一個位子保留給講者。
 

@@ -149,4 +149,4 @@ const server = app.listen(config.port, (err) => {
   }
   console.log(`http://localhost:${config.port}/`);
 });
-const meetings = attachRooms(server); // 同時提供 /socket.io/socket.io.js
+const meetings = attachRooms(server, { iceServers: config.iceServers }); // 同時提供 /socket.io/socket.io.js

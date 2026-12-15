@@ -342,10 +342,10 @@ document.addEventListener('gesture-action', ({ detail: { action } }) => {
 document.addEventListener('gesture-pointer', ({ detail }) => setPointer(detail));
 
 let resizeTimer;
-window.addEventListener('resize', () => {
+new ResizeObserver(() => { // 視窗縮放、進出會議多一欄視訊、工具列換行都會改變大小
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => state.pdf && render(), 150);
-});
+}).observe(stage);
 
 // 重新整理後保留目前簡報
 const deckParam = new URLSearchParams(location.search).get('deck');
