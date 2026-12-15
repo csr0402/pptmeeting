@@ -77,3 +77,18 @@ body.annotating #ink { pointer-events: auto; cursor: crosshair; }
 #mode-menu > div.current::after { content: "（目前）"; display: block; font-size: 13px; font-weight: normal; }
 #mode-menu > div.selected { border-color: #ffc107; color: #fff; background: #ffc10733; }
 #mode-menu p { flex-basis: 100%; margin: 0; text-align: center; font-size: 13px; opacity: .8; }
+
+/* 會議 */
+#peers { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+#peers span { padding: 2px 8px; border-radius: 10px; background: #444; max-width: 12em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+body:not(.in-meeting) :is(#meeting-copy, #meeting-leave, #peers), body.in-meeting #meeting-create { display: none; }
+/* 與會者只能觀看：藏起講者的控制項，影片由講者同步 */
+body.viewer :is(#upload-form, #meeting-create, #gesture-toggle, #portrait-toggle, #portrait-layout, #portrait-opacity-wrap,
+  #annotate-toggle, #ink-clear, #debug-toggle, #prev, #next) { display: none; }
+body.viewer #videos video { pointer-events: none; }
+#join-dialog { border: 0; border-radius: 12px; padding: 20px 28px; background: var(--bar); color: var(--fg); min-width: 300px; }
+#join-dialog::backdrop { background: #000a; }
+#join-dialog h2 { margin: 0 0 14px; font-size: 20px; }
+#join-form { display: flex; flex-direction: column; gap: 12px; }
+#join-form[hidden] { display: none; }
+#join-dialog input, #join-dialog button { font-size: 16px; padding: 6px 10px; }

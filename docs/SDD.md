@@ -79,6 +79,7 @@ Dec 1, 2026 · @yen
 | FR-23 | 人像 | 開啟人像疊加時，簡報的超連結、影片、轉場照常運作 | P0 |
 | FR-24 | 手勢 | 比 ✌（Victory）叫出模式選單：普通、批註、清除；傾斜手掌左右移游標、握拳確認，再比 ✌ 或 6 秒沒操作關閉 | P1 |
 | FR-25 | 批註 | 批註模式下食指指向即下筆、換手勢提筆，滑鼠拖曳也能畫；每頁筆跡各自保留，翻回來還在；選「清除」清掉所有筆跡 | P1 |
+| FR-26 | 會議 | 批註筆跡、清除與黑屏同步給所有與會者；後加入的人也看得到已有的筆跡 | P1 |
 
 ## 4. 非功能需求
 
@@ -190,8 +191,8 @@ Dec 1, 2026 · @yen
 
 | 方法 | 路徑 | 用途 | 回傳 |
 | --- | --- | --- | --- |
-| POST | /api/rooms | 建立會議 | { roomId, hostToken, joinUrl } |
-| POST | /api/rooms/:roomId/deck | 上傳 .pptx 或 PDF（需 hostToken） | { deckId, pageCount } |
+| POST | /api/rooms | 建立會議；body 可帶 { deckId }，把目前開著的簡報帶進會議 | { roomId, hostToken, joinUrl }（joinUrl 為相對路徑） |
+| POST | /api/rooms/:roomId/deck | 上傳 .pptx 或 PDF（需 hostToken，放在 X-Host-Token 標頭） | { deckId, pageCount } |
 | GET | /decks/:deckId/deck.pdf | 取得簡報 PDF，給 PDF.js 顯示 | PDF |
 | GET | /decks/:deckId/meta.json | 每頁的轉場與影片資訊 | { pages: \[{ transition, videos: \[{ src, x, y, w, h }\] }\] } |
 | GET | /decks/:deckId/media/:file | 從 .pptx 取出的影片檔 | MP4 等 |
@@ -200,16 +201,21 @@ Dec 1, 2026 · @yen
 
 | 事件 | 方向 | 內容 | 說明 |
 | --- | --- | --- | --- |
-| join | 用戶 → 伺服器 | { roomId, name } | 加入會議 |
-| peer-joined / peer-left | 伺服器 → 全部 | { peerId, name } | 人員變動 |
+| join | 用戶 → 伺服器 | { roomId, name, hostToken? } | 加入會議；講者帶 hostToken。失敗時 ack 回傳 { error } |
+| peer-joined / peer-left | 伺服器 → 全部 | { peerId, name, host } | 人員變動 |
 | signal | 雙向轉發 | { to, sdp 或 candidate } | WebRTC 連線交換 |
 | deck-loaded | 伺服器 → 全部 | { deckId, pageCount } | 簡報處理完成 |
 | slide-change | 講者 → 伺服器 → 全部 | { page, source: "gesture" 或 "key" } | 翻頁 |
 | pointer | 講者 → 全部 | { x, y }（0～1 比例座標）或 null | 雷射筆，最多 20 次/秒 |
 | video-state | 講者 → 伺服器 → 全部 | { page, videoIndex, playing, time } | 影片播放同步 |
-| room-state | 伺服器 → 新加入者 | { peers, deckId, page, video } | 後加入者同步 |
+| black | 講者 → 伺服器 → 全部 | { on } | 黑屏開關 |
+| ink | 講者 → 伺服器 → 全部 | { page, start, pts: \[\[x, y\]\] } | 批註筆跡；start 為新的一筆，否則接在該頁最後一筆 |
+| ink-clear | 講者 → 伺服器 → 全部 | null | 清除所有筆跡 |
+| end-room / room-ended | 講者 → 伺服器 / 伺服器 → 全部 | 無 | 結束會議 |
+| replaced | 伺服器 → 講者的舊連線 | 無 | 講者在別處重新加入，舊連線離線 |
+| room-state | 伺服器 → 新加入者 | { peers, deckId, pageCount, page, video, black, ink } | 後加入者同步 |
 
-伺服器只接受持有 hostToken 的連線發出 slide-change、pointer 與 video-state，其他人無法控制簡報。
+伺服器只接受持有 hostToken 的連線發出 slide-change、pointer、video-state、black、ink、ink-clear 與 end-room，其他人無法控制簡報。會議狀態只存在伺服器記憶體；沒有人在的會議保留 10 分鐘。每場最多 4 人，其中一個位子保留給講者。
 
 ## 8. 驗收標準與測試計畫
 
@@ -241,7 +247,7 @@ Dec 1, 2026 · @yen
 | 誤觸太多 | 簡報亂跳 | 提高信心值門檻、加長冷卻時間 |
 | 時間不夠 | 做不完 | P1 功能（雷射筆、黑屏、轉場）先砍，守住翻頁 |
 | 兩個模型同時跑導致 FPS 不足 | 手勢卡頓 | 分割用低解析度輸入、隔幀執行 |
-| 第二階段與會者看不到透明人像 | WebRTC 不支援透明通道 | 第二階段改傳講者端合成畫面（canvas.captureStream），簡報同步照舊進行 |
+| 第二階段與會者看不到透明人像 | WebRTC 不支援透明通道 | 把人像與黑白遮罩拼在同一支影片傳送（canvas.captureStream），與會者端用遮罩去背後疊在自己的投影片上 |
 
 **待確認**
 
@@ -249,4 +255,4 @@ Dec 1, 2026 · @yen
 - [ ] 老師是否接受使用 MediaPipe 現成模型；若要求自己訓練，改走第 6 節的備案（約多 2 週）
 - [ ] 個人還是分組；分組的話分工方式
 - [ ] 繳交項目：報告、簡報、程式碼、Demo 影片
-- [ ] 部署地點：本機 + ngrok，或雲端主機（Render、Railway 等）
+- [x] 部署地點：本機 + HTTPS 通道（ngrok 或 cloudflared）

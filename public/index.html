@@ -13,6 +13,10 @@
       <input type="file" id="file" name="file" accept=".pdf,.pptx" required>
       <button type="submit">上傳</button>
     </form>
+    <button id="meeting-create" title="產生分享連結，其他人用連結加入">建立會議</button>
+    <button id="meeting-copy">複製連結</button>
+    <button id="meeting-leave">離開</button>
+    <span id="peers"></span>
     <span id="status"></span>
     <span class="spacer"></span>
     <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
@@ -91,10 +95,21 @@
       <label><input type="checkbox" data-edge="feather.enabled"> 羽化，模糊半徑 <input type="number" data-edge="feather.blur" min="0" max="10" step="0.5" style="width:4.5em"> px</label>
     </fieldset>
   </aside>
+  <dialog id="join-dialog">
+    <h2>手勢簡報會議</h2>
+    <form id="join-form">
+      <label>顯示名稱 <input id="join-name" maxlength="20" required autocomplete="off"></label>
+      <button type="submit">加入會議</button>
+    </form>
+    <p id="join-msg" role="status"></p>
+    <button id="join-end" hidden>回首頁</button>
+  </dialog>
+  <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="/player.js"></script>
   <script type="module" src="/gesture.js"></script>
   <script type="module" src="/debug.js"></script>
   <script type="module" src="/segment.js"></script>
   <script type="module" src="/annotate.js"></script>
+  <script type="module" src="/meeting.js"></script>
 </body>
 </html>

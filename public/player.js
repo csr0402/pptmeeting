@@ -1,5 +1,5 @@
 // 簡報播放器：PDF.js 顯示、連結層、翻頁。
-// 所有翻頁都經過 goToPage(page, source)；第二階段在這裡送出 slide-change。
+// 所有翻頁都經過 goToPage(page, source)。會議同步在 meeting.js，只用這裡匯出的函式和 DOM 事件。
 import * as pdfjsLib from '/pdfjs/build/pdf.mjs';
 
 globalThis.pdfjsLib = pdfjsLib; // pdf_viewer.mjs 需要
@@ -9,7 +9,16 @@ pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/build/pdf.worker.mjs';
 const $ = (id) => document.getElementById(id);
 const stage = $('stage'), pageEl = $('page'), canvas = $('canvas'), annotDiv = $('annotations');
 
-const state = { deckId: null, pdf: null, meta: null, page: 1 };
+export const state = {
+  deckId: null, pdf: null, meta: null, page: 1,
+  readOnly: false, // 與會者：只有 source 為 'remote' 的翻頁有效
+  room: null,      // 會議中的講者：{ uploadUrl, headers }
+};
+
+export function setReadOnly(on) {
+  state.readOnly = on;
+  document.body.classList.toggle('viewer', on);
+}
 
 // 外部連結開新分頁；內部連結（跳到第 N 頁）也走 goToPage
 const linkService = new PDFLinkService({ eventBus: new EventBus(), externalLinkTarget: LinkTarget.BLANK });
@@ -22,7 +31,9 @@ linkService.setViewer({
   isInPresentationMode: false,
 });
 
-export async function loadDeck(deckId) {
+let loadSeq = 0;
+export async function loadDeck(deckId, page = 1) {
+  const seq = ++loadSeq;
   const [pdf, meta] = await Promise.all([
     pdfjsLib.getDocument({
       url: `/decks/${deckId}/deck.pdf`,
@@ -31,15 +42,18 @@ export async function loadDeck(deckId) {
     }).promise,
     fetch(`/decks/${deckId}/meta.json`).then((r) => r.json()),
   ]);
-  state.pdf?.destroy();
-  Object.assign(state, { deckId, pdf, meta, page: 1 });
+  if (seq !== loadSeq) return pdf.loadingTask.destroy(); // 載入期間又換了簡報
+  state.pdf?.loadingTask.destroy();
+  clearVideos();
+  Object.assign(state, { deckId, pdf, meta, page: Math.min(Math.max(1, page), pdf.numPages) });
   linkService.setDocument(pdf);
+  document.dispatchEvent(new CustomEvent('deck-change', { detail: { deckId } }));
   await render();
 }
 
-/** 唯一的翻頁入口。source: "gesture" | "key" */
+/** 唯一的翻頁入口。source: "gesture" | "key" | "remote"（會議中講者翻頁） */
 export function goToPage(page, source) {
-  if (!state.pdf) return;
+  if (!state.pdf || (state.readOnly && source !== 'remote')) return;
   page = Math.min(Math.max(1, page), state.pdf.numPages);
   if (page === state.page) return;
   const from = state.page;
@@ -224,7 +238,7 @@ function renderVideos() {
     } else {
       el = document.createElement('video');
       el.src = `/decks/${state.deckId}/${v.src}`;
-      el.controls = true;
+      el.controls = !state.readOnly; // 與會者的影片由講者控制
       el.preload = 'metadata';
       el.dataset.index = i;
       for (const t of ['play', 'pause', 'seeked']) el.addEventListener(t, onVideoEvent);
@@ -239,23 +253,35 @@ function renderVideos() {
     Object.assign(el.style, { left: `${v.x * 100}%`, top: `${v.y * 100}%`, width: `${v.w * 100}%`, height: `${v.h * 100}%` });
     videosEl.append(el);
   });
+  document.dispatchEvent(new CustomEvent('videos-ready'));
 }
 
-// 本機操作影片 → 發出 video-state（第二階段轉送給與會者）
+// 本機操作影片 → 發出 video-state（會議中轉送給與會者）
 function onVideoEvent(e) {
   const v = e.target;
+  if (!v.isConnected) return; // 翻頁時移除舊影片也會觸發 pause，那不是新頁的影片
   document.dispatchEvent(new CustomEvent('video-state', {
     detail: { page: state.page, videoIndex: Number(v.dataset.index), playing: !v.paused, time: v.currentTime },
   }));
 }
 
-/** 套用遠端的影片狀態（第二階段收到 video-state 時呼叫） */
+/** 斷線重連後補送目前頁正在播放的影片狀態 */
+export function resendVideos() {
+  videosEl.querySelectorAll('video').forEach((v) => { if (!v.paused) onVideoEvent({ target: v }); });
+}
+
+/** 套用遠端的影片狀態（收到 video-state 時呼叫） */
 export function setVideoState({ page, videoIndex, playing, time }) {
   if (page !== state.page) return;
   const v = videosEl.querySelector(`video[data-index="${videoIndex}"]`);
   if (!v) return;
   if (Math.abs(v.currentTime - time) > 0.5) v.currentTime = time;
-  playing ? v.play().catch(() => {}) : v.pause();
+  if (!playing) return v.pause();
+  v.play().catch((e) => { // 瀏覽器擋下有聲音的自動播放：改成靜音播放
+    if (e.name !== 'NotAllowedError') return;
+    v.muted = true;
+    v.play().catch(() => {});
+  });
 }
 
 // --- 介面：上傳、按鈕、方向鍵（手勢的備援，FR-08）---
@@ -265,12 +291,15 @@ $('upload-form').addEventListener('submit', async (e) => {
   const fd = new FormData(e.target);
   status.textContent = /\.pptx$/i.test(fd.get('file').name) ? '上傳並轉檔中（約 10～30 秒）…' : '上傳中…';
   try {
-    const res = await fetch('/api/deck', { method: 'POST', body: fd });
+    const { room } = state;
+    const res = await fetch(room?.uploadUrl ?? '/api/deck', { method: 'POST', body: fd, headers: room?.headers });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    await loadDeck(data.deckId);
+    if (!room) { // 會議中由 deck-loaded 事件通知所有人（含講者）載入
+      await loadDeck(data.deckId);
+      history.replaceState(null, '', `?deck=${data.deckId}`);
+    }
     status.textContent = `完成：${data.pageCount} 頁`;
-    history.replaceState(null, '', `?deck=${data.deckId}`);
   } catch (err) {
     status.textContent = `錯誤：${err.message}`;
   }
@@ -287,7 +316,7 @@ document.addEventListener('keydown', (e) => {
   e.preventDefault();
 });
 
-// --- 雷射筆（FR-12）與黑屏（FR-15）。第二階段收到 pointer 事件時同樣呼叫 setPointer ---
+// --- 雷射筆（FR-12）與黑屏（FR-15）。會議中收到 pointer、black 事件時同樣呼叫這兩個函式 ---
 const pointerEl = $('pointer'), blackEl = $('black');
 
 /** p：{ x, y }（0～1，相對投影片）或 null */
@@ -296,8 +325,12 @@ export function setPointer(p) {
   if (p) Object.assign(pointerEl.style, { left: `${p.x * 100}%`, top: `${p.y * 100}%` });
 }
 
+export const isBlack = () => !blackEl.hidden;
+
 export function setBlack(on) {
+  if (on === isBlack()) return;
   blackEl.hidden = !on;
+  document.dispatchEvent(new CustomEvent('black-change', { detail: { on } }));
 }
 
 // 手勢模組只發事件，播放器決定怎麼做

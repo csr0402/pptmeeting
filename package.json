@@ -12,6 +12,10 @@
     "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.2",
     "multer": "^2.5.0",
-    "pdfjs-dist": "^6.5.438"
+    "pdfjs-dist": "^6.5.438",
+    "socket.io": "^4.8.4"
+  },
+  "devDependencies": {
+    "socket.io-client": "^4.8.4"
   }
 }

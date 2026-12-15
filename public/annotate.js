@@ -3,6 +3,7 @@
 //       批註模式下食指指向（Pointing_Up）就是下筆，換手勢或放下手就提筆。
 // 滑鼠：批註模式下直接在投影片上拖曳。每頁的筆跡各自保留（只存在記憶體，重新整理就沒了）。
 import { MENU } from './gesture-rules.js';
+import { state } from './player.js';
 
 const $ = (id) => document.getElementById(id);
 const pageEl = $('page'), ink = $('ink'), ctx = ink.getContext('2d');
@@ -11,12 +12,11 @@ const toggleBtn = $('annotate-toggle'), clearBtn = $('ink-clear'), menuEl = $('m
 const PEN = { color: '#ff1744', width: 0.006 }; // 線寬：投影片高度的比例
 
 let mode = 'normal';
-let page = 1;
 const strokes = new Map(); // `${deckId}:${page}` → [{ pts: [[x, y], ...] }]，座標是投影片的 0～1 比例
 let current = null;         // 正在畫的那一筆
 
-const key = () => `${new URLSearchParams(location.search).get('deck')}:${page}`;
-const pageStrokes = () => strokes.get(key()) ?? strokes.set(key(), []).get(key());
+const key = (deckId = state.deckId, page = state.page) => `${deckId}:${page}`;
+const strokesAt = (k) => strokes.get(k) ?? strokes.set(k, []).get(k);
 
 function redraw() {
   const W = Math.round(ink.clientWidth * devicePixelRatio), H = Math.round(ink.clientHeight * devicePixelRatio);
@@ -46,14 +46,16 @@ function drawStroke(s, from) {
 
 function penMove(x, y) {
   if (mode !== 'annotate') return;
-  if (!current) {
+  const start = !current;
+  if (start) {
     current = { pts: [[x, y]] };
-    pageStrokes().push(current);
+    strokesAt(key()).push(current);
     drawStroke(current, 0);
   } else {
     current.pts.push([x, y]);
     drawStroke(current, current.pts.length - 1);
   }
+  document.dispatchEvent(new CustomEvent('ink-change', { detail: { page: state.page, start, pts: [[x, y]] } }));
 }
 const penUp = () => { current = null; };
 
@@ -68,6 +70,31 @@ export function clearInk() {
   penUp();
   strokes.clear();
   redraw();
+  document.dispatchEvent(new CustomEvent('ink-cleared'));
+}
+
+// --- 會議同步（meeting.js）---
+/** 收到講者的筆跡：start = 新的一筆，否則接在最後一筆後面 */
+export function addInk(deckId, { page, start, pts }) {
+  const list = strokesAt(key(deckId, page));
+  if (start || !list.length) list.push({ pts: [] });
+  const s = list.at(-1), from = s.pts.length;
+  for (const p of pts) s.pts.push(p);
+  if (key(deckId, page) === key()) drawStroke(s, from);
+}
+
+/** 中途加入：換成伺服器上的整份筆跡 { 頁碼: [{ pts }] } */
+export function loadInk(deckId, ink) {
+  penUp();
+  strokes.clear();
+  for (const [page, list] of Object.entries(ink)) strokes.set(key(deckId, page), list);
+  redraw();
+}
+
+/** 某份簡報的所有筆跡 [{ page, pts }] */
+export function getInk(deckId) {
+  return [...strokes].filter(([k]) => k.startsWith(`${deckId}:`))
+    .flatMap(([k, list]) => list.map(({ pts }) => ({ page: Number(k.split(':')[1]), pts })));
 }
 
 // --- 手勢 ---
@@ -106,7 +133,7 @@ ink.addEventListener('pointerup', penUp);
 ink.addEventListener('pointercancel', penUp);
 
 // --- 換頁、縮放 ---
-document.addEventListener('slide-change', ({ detail }) => { penUp(); page = detail.page; redraw(); });
+for (const t of ['slide-change', 'deck-change']) document.addEventListener(t, () => { penUp(); redraw(); });
 new ResizeObserver(redraw).observe(pageEl);
 
 // --- 工具列與鍵盤 ---
