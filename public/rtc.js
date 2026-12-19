@@ -1,11 +1,14 @@
 // 視訊與語音（FR-03～05）：每兩個人之間一條 WebRTC 連線，影音不經過伺服器。
-// 後加入的人負責發 offer。音訊、視訊通道一開始就建好，開關鏡頭只換 track，不必重新協商。
+// 後加入的人負責發 offer。音訊、視訊、人像三個通道一開始就建好，開關鏡頭或人像只換 track，不必重新協商。
+// 人像通道（第 3 段）：操控者送出「左半攝影機｜右半遮罩」的拼接畫面，收到的人自己疊到投影片上（segment.js）。
 import { useCamera } from './gesture.js';
 
 const $ = (id) => document.getElementById(id);
 const tilesEl = $('tiles'), camBtn = $('cam-toggle'), micBtn = $('mic-toggle'), statusEl = $('status');
 
-const local = { video: null, audio: null }; // 正在送出的 track
+const SLOTS = ['audio', 'video', 'portrait']; // 通道順序（transceiver 的順序兩邊一致）
+const local = { video: null, audio: null, portrait: null }; // 正在送出的 track
+let portraitInfo = null; // 自己送出的人像版面 { layout, opacity }，null = 沒在傳
 let micTrack = null;
 let socket = null, selfId = null, iceServers = [];
 let selfHost = false, presenterId = null;
@@ -18,6 +21,8 @@ function makeTile(peer) {
   const video = document.createElement('video');
   video.muted = video.playsInline = video.autoplay = true; // 聲音走獨立的 audio 元素，鏡頭關著也聽得到
   const audio = document.createElement('audio');
+  const pv = document.createElement('video'); // 收到的人像拼接畫面，不顯示，由 segment.js 畫到投影片上
+  pv.muted = pv.playsInline = pv.autoplay = true;
   const label = document.createElement('span'), state = document.createElement('em');
   el.append(video, audio, state, label);
   if (selfHost && !peer.host && peer.peerId !== selfId) { // 主持人：每位與會者的格子上有指定／收回主講者的按鈕
@@ -29,7 +34,7 @@ function makeTile(peer) {
   }
   el.classList.toggle('self', peer.peerId === selfId);
   tilesEl.append(el);
-  return { el, video, audio, label, state, peer, pc: null, queue: Promise.resolve() };
+  return { el, video, audio, pv, label, state, peer, pc: null, queue: Promise.resolve() };
 }
 
 function updateTile(t) {
@@ -68,22 +73,40 @@ export function removePeer(peerId) {
   const t = tiles.get(peerId);
   if (!t) return;
   t.pc?.close();
-  t.video.srcObject = t.audio.srcObject = null;
+  t.video.srcObject = t.audio.srcObject = t.pv.srcObject = null;
   t.el.remove();
   tiles.delete(peerId);
+  updateRemotePortrait();
+}
+
+/** 要顯示誰的人像：目前操控的人（主講者，沒有的話是主持人），而且不是自己、對方正在傳 */
+function updateRemotePortrait() {
+  const ctl = presenterId ?? [...tiles.values()].find((t) => t.peer.host)?.peer.peerId;
+  const t = ctl !== selfId && tiles.get(ctl);
+  const detail = t && t.peer.portrait && t.pv.srcObject ? { video: t.pv, ...t.peer.portrait } : null;
+  document.dispatchEvent(new CustomEvent('remote-portrait', { detail }));
+}
+
+/** segment.js 呼叫：開始／停止傳人像（track = 拼接畫面），或只是換版面、透明度 */
+export function setPortrait(track, info) {
+  portraitInfo = track ? info : null;
+  if (track !== local.portrait) setLocal('portrait', track);
+  else sendState();
 }
 
 /** 主講者換人（null = 主持人自己操控） */
 export function setPresenter(peerId) {
   presenterId = peerId;
   for (const t of tiles.values()) updateTile(t);
+  updateRemotePortrait();
 }
 
-export function setPeerState({ peerId, cam, mic }) {
+export function setPeerState({ peerId, cam, mic, portrait = null }) {
   const t = tiles.get(peerId);
   if (!t) return;
-  Object.assign(t.peer, { cam, mic });
+  Object.assign(t.peer, { cam, mic, portrait });
   updateTile(t);
+  if (peerId !== selfId) updateRemotePortrait();
 }
 
 /** 離開會議：關掉所有連線、鏡頭與麥克風 */
@@ -91,6 +114,7 @@ export function leaveCall() {
   for (const id of [...tiles.keys()]) removePeer(id);
   socket = null;
   local.video = local.audio = null;
+  updateRemotePortrait();
   useCamera('call', false);
   micTrack?.stop();
   micTrack = null;
@@ -102,9 +126,12 @@ function openConnection(t, offer) {
   const pc = t.pc = new RTCPeerConnection({ iceServers });
   const signal = (msg) => socket?.emit('signal', { to, ...msg });
   pc.onicecandidate = ({ candidate }) => { if (candidate) signal({ candidate }); };
-  pc.ontrack = ({ track }) => {
-    t[track.kind].srcObject = new MediaStream([track]);
-    if (track.kind === 'audio') playAudio(t.audio);
+  pc.ontrack = ({ track, transceiver }) => {
+    const slot = SLOTS[pc.getTransceivers().indexOf(transceiver)];
+    const el = slot === 'portrait' ? t.pv : t[track.kind];
+    el.srcObject = new MediaStream([track]);
+    if (slot === 'audio') playAudio(t.audio);
+    if (slot === 'portrait') { t.pv.play().catch(() => {}); updateRemotePortrait(); }
   };
   pc.onconnectionstatechange = () => {
     updateTile(t);
@@ -117,7 +144,7 @@ function openConnection(t, offer) {
       signal({ sdp: pc.localDescription });
     } catch (e) { if (pc.signalingState !== 'closed') console.warn('建立連線失敗：', e); }
   };
-  for (const kind of ['audio', 'video']) pc.addTransceiver(local[kind] ?? kind, { direction: 'sendrecv' });
+  for (const slot of SLOTS) pc.addTransceiver(local[slot] ?? (slot === 'audio' ? 'audio' : 'video'), { direction: 'sendrecv' });
 }
 
 /** 收到對方的 sdp 或 candidate；同一個人的訊息依序處理 */
@@ -129,23 +156,21 @@ export function onSignal({ from, sdp, candidate }) {
     if (candidate) return pc.addIceCandidate(candidate);
     await pc.setRemoteDescription(sdp);
     if (sdp.type !== 'offer') return;
-    for (const tr of pc.getTransceivers()) {
+    for (const [i, tr] of pc.getTransceivers().entries()) {
       tr.direction = 'sendrecv';
-      await tr.sender.replaceTrack(local[tr.receiver.track.kind]);
+      await tr.sender.replaceTrack(local[SLOTS[i]] ?? null);
     }
     await pc.setLocalDescription();
     socket?.emit('signal', { to: from, sdp: pc.localDescription });
   }).catch((e) => { if (pc.signalingState !== 'closed') console.warn('處理連線資訊失敗：', e); });
 }
 
-function setLocal(kind, track) {
-  local[kind] = track;
+function setLocal(slot, track) {
+  local[slot] = track;
   for (const { pc } of tiles.values()) {
-    for (const tr of pc?.getTransceivers() ?? []) {
-      if (tr.receiver.track.kind === kind) tr.sender.replaceTrack(track).catch(() => {}); // 連線剛好關閉
-    }
+    pc?.getTransceivers()[SLOTS.indexOf(slot)]?.sender.replaceTrack(track).catch(() => {}); // 連線剛好關閉
   }
-  if (kind === 'video') showSelf();
+  if (slot === 'video') showSelf();
   sendState();
 }
 
@@ -158,8 +183,8 @@ function sendState() {
   const cam = Boolean(local.video), mic = Boolean(local.audio);
   camBtn.setAttribute('aria-pressed', String(cam));
   micBtn.setAttribute('aria-pressed', String(mic));
-  setPeerState({ peerId: selfId, cam, mic });
-  socket?.emit('media-state', { cam, mic });
+  setPeerState({ peerId: selfId, cam, mic, portrait: portraitInfo });
+  socket?.emit('media-state', { cam, mic, portrait: portraitInfo });
 }
 
 /** 瀏覽器可能擋下有聲音的自動播放（例如剛重新整理）：等使用者點一下頁面再播 */

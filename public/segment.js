@@ -4,6 +4,7 @@
 import { FilesetResolver, ImageSegmenter } from '/mediapipe/vision_bundle.mjs';
 import { CONFIG, useCamera } from './gesture.js';
 import { ema, threshold, erodeDilate } from './mask-ops.js';
+import { setPortrait } from './rtc.js';
 
 const P = CONFIG.portrait;
 const $ = (id) => document.getElementById(id);
@@ -32,6 +33,16 @@ let hasMask = false;
 // 效能量測（第 4 段）：segMs = 模型推論＋讀回遮罩，postMs = 邊緣處理，segFps = 實際分割幀率（指數平均）
 export const perf = { on: false, segMs: 0, postMs: 0, segFps: 0 };
 let lastSegAt = 0;
+
+// 傳給與會者（第 3 段）：左半攝影機原畫面、右半處理後遮罩（黑底白人），同一張畫面保證兩者同一幀
+const sendCanvas = document.createElement('canvas'), sendCtx = sendCanvas.getContext('2d');
+let sendTrack = null;
+const SEND_HEIGHT = 360;
+const sendInfo = () => ({ layout: P.layout, opacity: P.opacity });
+// 收到的人：拼接畫面右半縮到 recvMask 讀亮度轉成 alpha
+const recvMask = document.createElement('canvas'), recvCtx = recvMask.getContext('2d', { willReadFrequently: true });
+let remote = null; // { video, layout, opacity }：要顯示的別人的人像
+let remoteLoop = false;
 
 async function createSegmenter() {
   const fileset = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
@@ -81,6 +92,9 @@ export async function startPortrait() {
   on = true;
   perf.on = true;
   out.hidden = false;
+  out.style.opacity = P.opacity;
+  sendTrack = sendCanvas.captureStream().getVideoTracks()[0];
+  setPortrait(sendTrack, sendInfo());
 }
 
 export function stopPortrait() {
@@ -92,6 +106,61 @@ export function stopPortrait() {
   useCamera('portrait', false);
   out.hidden = true;
   octx.clearRect(0, 0, out.width, out.height);
+  setPortrait(null);
+  sendTrack?.stop();
+  sendTrack = null;
+  showRemote();
+}
+
+/** 拼接要送出的畫面（不鏡像，收到的人自己鏡像） */
+function drawSend(video) {
+  if (!hasMask || !video.videoWidth) return;
+  const h = SEND_HEIGHT, w = Math.round(h * video.videoWidth / video.videoHeight);
+  if (sendCanvas.width !== w * 2 || sendCanvas.height !== h) { sendCanvas.width = w * 2; sendCanvas.height = h; }
+  sendCtx.drawImage(video, 0, 0, w, h);
+  sendCtx.fillStyle = '#000';
+  sendCtx.fillRect(w, 0, w, h);
+  sendCtx.drawImage(...finalMask(), w, 0, w, h);
+}
+
+/** 顯示別人的人像：自己的人像沒開、而且有要顯示的對象時，每幀畫一次 */
+function showRemote() {
+  if (on) return;
+  out.hidden = !remote;
+  if (!remote) { octx.clearRect(0, 0, out.width, out.height); return; }
+  out.style.opacity = remote.opacity;
+  if (remoteLoop) return;
+  remoteLoop = true;
+  const frame = () => {
+    if (on || !remote) { remoteLoop = false; return; }
+    drawRemote(remote);
+    requestAnimationFrame(frame);
+  };
+  requestAnimationFrame(frame);
+}
+
+function drawRemote({ video, layout }) {
+  const W = out.clientWidth * devicePixelRatio | 0, H = out.clientHeight * devicePixelRatio | 0;
+  if (out.width !== W || out.height !== H) { out.width = W; out.height = H; }
+  octx.clearRect(0, 0, W, H);
+  const vw = video.videoWidth / 2, vh = video.videoHeight;
+  if (!W || !H || !vw || !vh) return;
+  if (recvMask.width !== P.segWidth) { recvMask.width = P.segWidth; recvMask.height = P.segHeight; }
+  recvCtx.drawImage(video, vw, 0, vw, vh, 0, 0, recvMask.width, recvMask.height);
+  const img = recvCtx.getImageData(0, 0, recvMask.width, recvMask.height), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    d[i + 3] = (d[i] - 16) * 1.15; // 亮度 → alpha；扣掉壓縮後黑色不全黑的部分（Uint8ClampedArray 自動夾在 0～255）
+    d[i] = d[i + 1] = d[i + 2] = 255;
+  }
+  recvCtx.putImageData(img, 0, 0);
+  const { x, y, w, h } = placement(W, H, vw / vh, layout);
+  octx.save();
+  octx.setTransform(-1, 0, 0, 1, W, 0);
+  const mx = W - x - w;
+  octx.drawImage(video, 0, 0, vw, vh, mx, y, w, h);
+  octx.globalCompositeOperation = 'destination-in';
+  octx.drawImage(recvMask, mx, y, w, h);
+  octx.restore();
 }
 
 /** 跑一次分割；信心值遮罩經邊緣處理（EMA → 去雜點 → 羽化）後成為合成用的 alpha */
@@ -231,8 +300,8 @@ function screenshot() {
 }
 
 /** 版面：全畫面 = 縮放到投影片高度、水平置中貼齊底部；角落 = 左下角縮小 */
-function placement(W, H, aspect) {
-  if (P.layout === 'corner') {
+function placement(W, H, aspect, layout = P.layout) {
+  if (layout === 'corner') {
     const m = P.corner.margin * H, h = P.corner.height * H;
     return { x: m, y: H - m - h, w: h * aspect, h };
   }
@@ -253,19 +322,24 @@ export function setLayout(layout) {
   P.layout = layout;
   layoutSel.value = layout;
   if (!on) startPortrait();
+  else setPortrait(sendTrack, sendInfo());
 }
 
 export function setOpacity(v) {
   P.opacity = Math.min(1, Math.max(0, Math.round(v * 20) / 20));
   opacityIn.value = P.opacity * 100;
+  if (!on) return;
   out.style.opacity = P.opacity;
+  setPortrait(sendTrack, sendInfo());
 }
 
 document.addEventListener('camera-frame', ({ detail }) => {
   if (!on) return;
   if (detail.segment) segment(detail.video, detail.t);
   composite(detail.video);
+  drawSend(detail.video);
 });
+document.addEventListener('remote-portrait', ({ detail }) => { remote = detail; showRemote(); });
 document.addEventListener('camera-stopped', stopPortrait); // 手勢改用影片檔時攝影機被關掉
 
 toggleBtn.addEventListener('click', () => (on ? stopPortrait() : startPortrait()));

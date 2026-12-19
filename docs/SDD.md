@@ -81,6 +81,7 @@ Dec 1, 2026 · @yen
 | FR-25 | 批註 | 批註模式下食指指向即下筆、換手勢提筆，滑鼠拖曳也能畫；每頁筆跡各自保留，翻回來還在；選「清除」清掉所有筆跡 | P1 |
 | FR-26 | 會議 | 批註筆跡、清除與黑屏同步給所有與會者；後加入的人也看得到已有的筆跡 | P1 |
 | FR-27 | 會議 | 主持人可指定一位與會者為主講者：主講者接手翻頁、雷射筆、批註、黑屏與影片（含手勢），主持人暫時只能觀看；換簡報、指定主講者與結束會議仍只限主持人，主持人可隨時收回；主講者離線時自動收回 | P1 |
+| FR-28 | 會議 | 操控者（主講者，沒有的話是主持人）開人像時，其他人在自己的投影片上看到同樣版面、透明度的去背人像 | P1 |
 
 ## 4. 非功能需求
 
@@ -101,6 +102,8 @@ Dec 1, 2026 · @yen
 影音走 WebRTC 點對點直連，伺服器只轉發連線資訊與翻頁指令；建議技術棧：前端純 HTML/JS（或 React），後端 Node.js + Express + Socket.IO，轉檔用 LibreOffice headless。
 
 **講者瀏覽器內的影像處理**：手勢辨識與人像分割共用同一個攝影機串流（同一個 video 元素，不開第二個攝影機），兩者都在講者瀏覽器內執行，影像不上傳。
+
+**人像傳給與會者**（FR-28）：WebRTC 影片沒有透明通道，所以操控者把「左半攝影機原畫面｜右半處理後遮罩（黑底白人）」畫在同一張 canvas，用 `captureStream()` 走每條連線的第三個 transceiver（音訊、視訊、人像，順序固定，開關只 `replaceTrack`）。同一張畫面保證畫面與遮罩是同一幀。收到的人只顯示目前操控者的人像：右半縮到 256×192 讀亮度轉成 alpha（扣掉壓縮後黑色不全黑的部分），左半鏡像後用 `destination-in` 去背，依 media-state 帶來的版面與透明度畫到自己的人像圖層，所以雷射筆、筆跡在各端對齊。
 
 **人像疊加的圖層設計**（由下而上）：
 
@@ -205,7 +208,7 @@ Dec 1, 2026 · @yen
 | join | 用戶 → 伺服器 | { roomId, name, hostToken? } | 加入會議；講者帶 hostToken。失敗時 ack 回傳 { error } |
 | peer-joined / peer-left | 伺服器 → 全部 | { peerId, name, host, cam, mic } | 人員變動 |
 | signal | 雙向轉發 | 送出 { to, sdp 或 candidate }，收到 { from, sdp 或 candidate } | WebRTC 連線交換；只轉給同會議的人，由後加入的人發 offer |
-| media-state | 用戶 → 伺服器 → 全部 | 送出 { cam, mic }，收到 { peerId, cam, mic } | 鏡頭、麥克風開關狀態 |
+| media-state | 用戶 → 伺服器 → 全部 | 送出 { cam, mic, portrait }，收到 { peerId, cam, mic, portrait } | 鏡頭、麥克風開關狀態；portrait = { layout: 'full'\|'corner', opacity } 或 null（沒在傳人像） |
 | deck-loaded | 伺服器 → 全部 | { deckId, pageCount } | 簡報處理完成 |
 | slide-change | 講者 → 伺服器 → 全部 | { page, source: "gesture" 或 "key" } | 翻頁 |
 | pointer | 講者 → 全部 | { x, y }（0～1 比例座標）或 null | 雷射筆，最多 20 次/秒 |
