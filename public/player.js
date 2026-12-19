@@ -18,6 +18,7 @@ export const state = {
 export function setReadOnly(on) {
   state.readOnly = on;
   document.body.classList.toggle('viewer', on);
+  for (const v of videosEl.querySelectorAll('video')) v.controls = !on; // 主講者換人時更新
 }
 
 // 外部連結開新分頁；內部連結（跳到第 N 頁）也走 goToPage

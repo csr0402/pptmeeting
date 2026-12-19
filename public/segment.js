@@ -239,6 +239,14 @@ function placement(W, H, aspect) {
   return { x: (W - H * aspect) / 2, y: 0, w: H * aspect, h: H };
 }
 
+/** 指尖（攝影機原始座標 0～1）→ 投影片 0～1 座標，跟 placement 畫出來的位置一致；只在人像全畫面時有效 */
+P.fingerToPage = (tip) => {
+  const video = $('cam-video'), W = out.clientWidth, H = out.clientHeight;
+  if (!on || P.layout !== 'full' || !W || !H || !video.videoWidth) return null;
+  const { x, y, w, h } = placement(W, H, video.videoWidth / video.videoHeight);
+  return { x: (x + (1 - tip.x) * w) / W, y: (y + tip.y * h) / H };
+};
+
 /** 切換版面：'off' 關閉人像，其他值設定版面（人像沒開就順便開） */
 export function setLayout(layout) {
   if (layout === 'off') return stopPortrait();

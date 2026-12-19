@@ -9,31 +9,40 @@
 </head>
 <body>
   <header id="toolbar">
-    <form id="upload-form">
+    <strong class="brand">✋ 手勢簡報</strong>
+    <form id="upload-form" class="group">
       <input type="file" id="file" name="file" accept=".pdf,.pptx" required>
-      <button type="submit">上傳</button>
+      <button type="submit" class="primary">上傳</button>
     </form>
-    <button id="meeting-create" title="產生分享連結，其他人用連結加入">建立會議</button>
-    <button id="meeting-copy">複製連結</button>
-    <button id="meeting-leave">離開</button>
-    <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
-    <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
-    <span id="status"></span>
+    <div class="group">
+      <button id="meeting-create" class="primary" title="產生分享連結，其他人用連結加入">建立會議</button>
+      <button id="meeting-copy">🔗 複製連結</button>
+      <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
+      <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
+      <button id="meeting-leave" class="danger">離開</button>
+    </div>
+    <span id="status" role="status"></span>
     <span class="spacer"></span>
-    <button id="gesture-toggle" aria-pressed="false">手勢模式</button>
-    <button id="portrait-toggle" aria-pressed="false" title="人像疊加（P）">人像</button>
-    <select id="portrait-layout" title="人像版面（L）">
-      <option value="full">全畫面</option>
-      <option value="corner">角落</option>
-      <option value="off">關閉</option>
-    </select>
-    <label id="portrait-opacity-wrap" title="人像透明度（[ ]）">透明度 <input type="range" id="portrait-opacity" min="0" max="100" step="5" value="100"></label>
-    <button id="annotate-toggle" aria-pressed="false" title="批註模式：滑鼠或食指畫筆（A）">✏ 批註</button>
-    <button id="ink-clear" title="清除所有筆跡（C）">清除筆跡</button>
-    <button id="debug-toggle" aria-pressed="false">除錯</button>
-    <button id="prev" title="上一頁（←）">◀</button>
-    <span id="page-num">– / –</span>
-    <button id="next" title="下一頁（→）">▶</button>
+    <div class="group tools">
+      <button id="gesture-toggle" aria-pressed="false">✋ 手勢</button>
+      <button id="portrait-toggle" aria-pressed="false" title="人像疊加（P）">👤 人像</button>
+      <select id="portrait-layout" title="人像版面（L）">
+        <option value="full">全畫面</option>
+        <option value="corner">角落</option>
+        <option value="off">關閉</option>
+      </select>
+      <label id="portrait-opacity-wrap" title="人像透明度（[ ]）">透明度 <input type="range" id="portrait-opacity" min="0" max="100" step="5" value="100"></label>
+    </div>
+    <div class="group tools">
+      <button id="annotate-toggle" aria-pressed="false" title="批註模式：滑鼠或食指畫筆（A）">✏ 批註</button>
+      <button id="ink-clear" title="清除所有筆跡（C）">🧽 清除</button>
+      <button id="debug-toggle" aria-pressed="false" title="除錯面板">🛠</button>
+    </div>
+    <div class="group nav">
+      <button id="prev" title="上一頁（←）">◀</button>
+      <span id="page-num">– / –</span>
+      <button id="next" title="下一頁（→）">▶</button>
+    </div>
   </header>
   <div id="content">
   <section id="tiles" aria-label="與會者"></section>

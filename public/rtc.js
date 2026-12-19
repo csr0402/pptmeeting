@@ -8,6 +8,7 @@ const tilesEl = $('tiles'), camBtn = $('cam-toggle'), micBtn = $('mic-toggle'), 
 const local = { video: null, audio: null }; // 正在送出的 track
 let micTrack = null;
 let socket = null, selfId = null, iceServers = [];
+let selfHost = false, presenterId = null;
 const tiles = new Map(); // peerId → { el, video, audio, peer, pc, queue }
 
 // --- 人員格子 ---
@@ -19,14 +20,24 @@ function makeTile(peer) {
   const audio = document.createElement('audio');
   const label = document.createElement('span'), state = document.createElement('em');
   el.append(video, audio, state, label);
+  if (selfHost && !peer.host && peer.peerId !== selfId) { // 主持人：每位與會者的格子上有指定／收回主講者的按鈕
+    const pick = document.createElement('button');
+    pick.className = 'pick';
+    pick.addEventListener('click', () => document.dispatchEvent(new CustomEvent('presenter-pick',
+      { detail: presenterId === peer.peerId ? null : peer.peerId })));
+    el.append(pick);
+  }
   el.classList.toggle('self', peer.peerId === selfId);
   tilesEl.append(el);
   return { el, video, audio, label, state, peer, pc: null, queue: Promise.resolve() };
 }
 
 function updateTile(t) {
-  const { peer } = t;
-  t.label.textContent = `${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
+  const { peer } = t, presenting = peer.peerId === presenterId;
+  t.label.textContent = `${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${presenting ? '🎤 ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
+  t.el.classList.toggle('presenting', presenting);
+  const pick = t.el.querySelector('.pick');
+  if (pick) pick.textContent = presenting ? '收回主講' : '設為主講者';
   t.el.classList.toggle('cam-off', !peer.cam);
   const s = t.pc?.connectionState;
   t.state.textContent = !t.pc || s === 'connected' ? (peer.cam ? '' : '鏡頭關閉')
@@ -36,7 +47,7 @@ function updateTile(t) {
 /** 重新進入會議：關掉舊連線，對會議裡的每個人發起新連線 */
 export function enter({ socket: s, self, peers, ice }) {
   for (const id of [...tiles.keys()]) removePeer(id);
-  socket = s; selfId = self.peerId; iceServers = ice ?? [];
+  socket = s; selfId = self.peerId; iceServers = ice ?? []; selfHost = self.host;
   Object.assign(self, { cam: Boolean(local.video), mic: Boolean(local.audio) });
   const t = makeTile(self);
   tiles.set(selfId, t);
@@ -60,6 +71,12 @@ export function removePeer(peerId) {
   t.video.srcObject = t.audio.srcObject = null;
   t.el.remove();
   tiles.delete(peerId);
+}
+
+/** 主講者換人（null = 主持人自己操控） */
+export function setPresenter(peerId) {
+  presenterId = peerId;
+  for (const t of tiles.values()) updateTile(t);
 }
 
 export function setPeerState({ peerId, cam, mic }) {

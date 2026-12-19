@@ -5,7 +5,7 @@
 ## Windows 安裝與執行
 
 1. 安裝 Node.js 20 以上（https://nodejs.org/）
-2. 安裝 LibreOffice（.pptx 轉檔用）：`winget install TheDocumentFoundation.LibreOffice`
+2. 安裝 LibreOffice（.pptx 轉檔用）：`winget install --source winget TheDocumentFoundation.LibreOffice`
    - 若不是裝在 `C:\Program Files\LibreOffice`，請修改 `config.js` 的 `sofficePath`
 3. 在專案資料夾執行：
    ```powershell
@@ -25,7 +25,8 @@
 2. 其他人開連結、輸入名稱就能加入。最多 4 人，含講者
 3. 講者翻頁、雷射筆、批註、黑屏、影片的播放／暫停／拖動會同步給所有人；中途加入的人直接看到目前狀態
 4. 與會者只能觀看，不能翻頁或控制影片；外部超連結可以點。YouTube 等線上影片（iframe）不同步，各自播放
-5. 講者重新整理會自動回到會議；講者身分只存在原本的分頁。按「結束會議」所有人離線
+5. **指定主講者**：主持人把滑鼠移到與會者的視訊格子上，按「設為主講者」。主講者（🎤、黃框）接手翻頁、雷射筆、批註、黑屏、影片與手勢，主持人暫時只能觀看；換簡報和結束會議仍只有主持人能做。按同一個按鈕「收回主講」，或主講者離線，操控權就回到主持人
+6. 講者重新整理會自動回到會議；講者身分只存在原本的分頁。按「結束會議」所有人離線
 
 會議狀態只存在伺服器記憶體，伺服器重開就沒了；沒人的會議保留 10 分鐘。
 
@@ -41,7 +42,7 @@
 
 1. 安裝 cloudflared（只要一次，裝完重開終端機）：
    ```powershell
-   winget install Cloudflare.cloudflared
+   winget install --source winget Cloudflare.cloudflared
    ```
 2. 一個終端機跑 `npm start`，另一個跑：
    ```powershell
@@ -95,6 +96,8 @@ $env:TURN_URL = 'turn:主機:3478'; $env:TURN_USER = '帳號'; $env:TURN_PASS = 
 | 「人像」按鈕、`P` | 開／關 |
 | 版面選單、`L` | 全畫面（縮放到投影片高度、置中貼底）→ 角落（左下）→ 關閉 |
 | 透明度滑桿、`[` `]` | 每次 ±10% |
+
+人像全畫面時，手勢畫筆和雷射筆會對準畫面上看得到的食指指尖；角落版面或沒開人像時，照舊把攝影機中央區域放大對應到整張投影片。
 
 人像畫在最上層的透明 canvas（`pointer-events: none`），超連結、影片、轉場照常運作。黑屏會連人像一起蓋掉，雷射筆在人像之上。參數在 `public/gesture.js` 的 `CONFIG.portrait`。
 

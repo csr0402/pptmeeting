@@ -80,6 +80,7 @@ Dec 1, 2026 · @yen
 | FR-24 | 手勢 | 比 ✌（Victory）叫出模式選單：普通、批註、清除；傾斜手掌左右移游標、握拳確認，再比 ✌ 或 6 秒沒操作關閉 | P1 |
 | FR-25 | 批註 | 批註模式下食指指向即下筆、換手勢提筆，滑鼠拖曳也能畫；每頁筆跡各自保留，翻回來還在；選「清除」清掉所有筆跡 | P1 |
 | FR-26 | 會議 | 批註筆跡、清除與黑屏同步給所有與會者；後加入的人也看得到已有的筆跡 | P1 |
+| FR-27 | 會議 | 主持人可指定一位與會者為主講者：主講者接手翻頁、雷射筆、批註、黑屏與影片（含手勢），主持人暫時只能觀看；換簡報、指定主講者與結束會議仍只限主持人，主持人可隨時收回；主講者離線時自動收回 | P1 |
 
 ## 4. 非功能需求
 
@@ -212,11 +213,13 @@ Dec 1, 2026 · @yen
 | black | 講者 → 伺服器 → 全部 | { on } | 黑屏開關 |
 | ink | 講者 → 伺服器 → 全部 | { page, start, pts: \[\[x, y\]\] } | 批註筆跡；start 為新的一筆，否則接在該頁最後一筆 |
 | ink-clear | 講者 → 伺服器 → 全部 | null | 清除所有筆跡 |
+| set-presenter | 主持人 → 伺服器 | { peerId 或 null } | 指定主講者，null 為收回；失敗時 ack 回傳 { error } |
+| presenter | 伺服器 → 全部 | { peerId 或 null } | 主講者換人（主講者離線時伺服器也會發 null） |
 | end-room / room-ended | 講者 → 伺服器 / 伺服器 → 全部 | 無 | 結束會議 |
 | replaced | 伺服器 → 講者的舊連線 | 無 | 講者在別處重新加入，舊連線離線 |
-| room-state | 伺服器 → 新加入者 | { peers, deckId, pageCount, page, video, black, ink, iceServers } | 後加入者同步；iceServers 為 STUN／TURN 設定 |
+| room-state | 伺服器 → 新加入者 | { peers, deckId, pageCount, page, video, black, ink, presenter, iceServers } | 後加入者同步；iceServers 為 STUN／TURN 設定 |
 
-伺服器只接受持有 hostToken 的連線發出 slide-change、pointer、video-state、black、ink、ink-clear 與 end-room，其他人無法控制簡報。會議狀態只存在伺服器記憶體；沒有人在的會議保留 10 分鐘。每場最多 4 人，其中一個位子保留給講者。
+slide-change、pointer、video-state、black、ink、ink-clear 只接受目前的操控者：有主講者時是主講者，否則是持有 hostToken 的主持人。set-presenter、end-room 與上傳簡報只接受主持人。表中「講者」指目前的操控者。會議狀態只存在伺服器記憶體；沒有人在的會議保留 10 分鐘。每場最多 4 人，其中一個位子保留給講者。
 
 ## 8. 驗收標準與測試計畫
 

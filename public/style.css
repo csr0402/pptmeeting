@@ -1,16 +1,38 @@
-:root { --bg: #1e1e1e; --bar: #2b2b2b; --fg: #eee; }
+:root {
+  --bg: #15171c; --bar: #1f2229; --panel: #272b34; --line: #343946; --fg: #e8eaf0; --muted: #9aa1b2;
+  --accent: #4f8cff; --green: #2fa36b; --red: #e5484d; --purple: #8e5cd9; --amber: #f5a524;
+}
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: system-ui, "Microsoft JhengHei", sans-serif; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.4 system-ui, "Microsoft JhengHei", sans-serif; }
 body { display: flex; flex-direction: column; }
+button, select, input { font: inherit; color: inherit; }
 
-#toolbar { display: flex; align-items: center; gap: 12px; padding: 8px 12px; background: var(--bar); flex-wrap: wrap; }
+/* 工具列：按功能分組，窄螢幕自動換行 */
+#toolbar { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: var(--bar); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+#toolbar .brand { font-size: 16px; letter-spacing: .5px; margin-right: 4px; white-space: nowrap; }
 #toolbar .spacer { flex: 1; }
-#toolbar button { padding: 4px 12px; font-size: 15px; cursor: pointer; }
-#status { font-size: 14px; opacity: .8; }
+#toolbar .group { display: flex; align-items: center; gap: 4px; padding: 3px; background: var(--panel); border-radius: 10px; }
+#toolbar button, #toolbar select, #file::file-selector-button {
+  height: 32px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; cursor: pointer; white-space: nowrap;
+  transition: background .15s, color .15s; }
+#toolbar button:hover, #toolbar select:hover, #file::file-selector-button:hover { background: #ffffff14; }
+#toolbar button:focus-visible, #toolbar select:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#toolbar button:disabled { opacity: .5; cursor: default; }
+#toolbar select { background: #ffffff0d; }
+#toolbar select option { background: var(--panel); }
+#toolbar .primary, #file::file-selector-button { background: var(--accent); color: #fff; }
+#toolbar .primary:hover { background: #3d7af0; }
+#file::file-selector-button { margin-right: 8px; background: #ffffff14; color: var(--fg); }
+#file { max-width: 230px; color: var(--muted); }
+#toolbar .danger { color: #ff8a8d; }
+#toolbar .danger:hover { background: #e5484d26; }
+#toolbar .nav button { width: 34px; padding: 0; font-size: 13px; }
+#status { color: var(--muted); }
+#status:empty { display: none; }
 #page-num { min-width: 64px; text-align: center; font-variant-numeric: tabular-nums; }
 
 #stage { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
-#page { position: relative; box-shadow: 0 4px 24px #000a; overflow: hidden; isolation: isolate; background: #000; }
+#page { position: relative; box-shadow: 0 8px 32px #000c; border-radius: 4px; overflow: hidden; isolation: isolate; background: #000; }
 #page .ghost { position: absolute; left: 0; top: 0; z-index: 2; }
 #page .ghost.under { z-index: -1; }
 #canvas { position: relative; }
@@ -27,21 +49,21 @@ body { display: flex; flex-direction: column; }
 #videos > * { position: absolute; pointer-events: auto; border: 0; background: #000; object-fit: contain; }
 /* 人像疊加：在簡報（含轉場殘影 z2）之上、雷射筆之下；黑屏（#stage 層 z5）蓋過全部。點擊穿透 */
 #portrait { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 3; pointer-events: none; }
-#portrait-opacity-wrap { display: flex; align-items: center; gap: 4px; font-size: 14px; }
-#portrait-opacity { width: 90px; }
-#portrait-toggle[aria-pressed="true"] { background: #6a1b9a; color: #fff; }
-#gesture-toggle[aria-pressed="true"] { background: #2e7d32; color: #fff; }
+#portrait-opacity-wrap { display: flex; align-items: center; gap: 6px; padding: 0 8px; color: var(--muted); }
+#portrait-opacity { width: 80px; accent-color: var(--purple); }
+#toolbar #portrait-toggle[aria-pressed="true"] { background: var(--purple); color: #fff; }
+#toolbar #gesture-toggle[aria-pressed="true"] { background: var(--green); color: #fff; }
 
 /* 攝影機小視窗：畫面水平鏡像，像照鏡子 */
-#cam { position: fixed; right: 16px; bottom: 16px; width: 320px; background: #000; border-radius: 8px; overflow: hidden; box-shadow: 0 4px 16px #000c; z-index: 10; }
+#cam { position: fixed; right: 16px; bottom: 16px; width: 320px; background: #000; border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px #000c; z-index: 10; }
 body:not(.gesture-on) #cam { display: none; }
 #cam-view { position: relative; aspect-ratio: 4 / 3; transform: scaleX(-1); }
 #cam-view > * { position: absolute; inset: 0; width: 100%; height: 100%; }
 #cam-label { padding: 6px 10px; font-size: 14px; font-variant-numeric: tabular-nums; }
 #cam-label::before { content: "🔓 "; }
 #cam.locked #cam-label::before { content: "🔒 "; }
-#cam { outline: 3px solid #2e7d32; }
-#cam.locked { outline-color: #c62828; }
+#cam { outline: 3px solid var(--green); }
+#cam.locked { outline-color: var(--red); }
 #cam-swipe { padding: 0 10px 6px; font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
 #cam-hold { height: 4px; width: 0; background: #ffc107; }
 #cam-action { position: absolute; left: 0; right: 0; top: 40%; text-align: center; font-size: 28px; font-weight: bold;
@@ -49,14 +71,14 @@ body:not(.gesture-on) #cam { display: none; }
 #cam-action.show { opacity: 1; }
 
 /* 除錯面板 */
-#debug-toggle[aria-pressed="true"] { background: #1565c0; color: #fff; }
-#debug { position: fixed; left: 16px; bottom: 16px; width: 330px; padding: 10px 12px; background: #000d; border-radius: 8px;
+#toolbar #debug-toggle[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#debug { position: fixed; left: 16px; bottom: 16px; width: 330px; padding: 10px 12px; background: #15171cf0; border: 1px solid var(--line); border-radius: 12px;
   font-size: 13px; display: flex; flex-direction: column; gap: 8px; z-index: 10; outline: 3px solid transparent; }
 #debug[hidden] { display: none; }
 #debug.recording { outline-color: #e53935; }
 #debug pre { margin: 0; font: 13px/1.5 ui-monospace, Consolas, "Microsoft JhengHei", monospace; white-space: pre-wrap; }
 #debug .row { display: flex; gap: 6px; }
-#debug fieldset { border: 1px solid #555; border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
+#debug fieldset { border: 1px solid var(--line); border-radius: 6px; display: flex; flex-direction: column; gap: 6px; }
 #debug label { display: flex; gap: 6px; align-items: center; }
 #dbg-stats { font-variant-numeric: tabular-nums; opacity: .85; }
 
@@ -66,7 +88,7 @@ body:not(.gesture-on) #cam { display: none; }
 #ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 2; pointer-events: none; }
 body.annotating #ink { pointer-events: auto; cursor: crosshair; }
 #page.transitioning #ink { visibility: hidden; }
-#annotate-toggle[aria-pressed="true"] { background: #c62828; color: #fff; }
+#toolbar #annotate-toggle[aria-pressed="true"] { background: var(--red); color: #fff; }
 
 /* 模式選單（比 ✌ 叫出） */
 #mode-menu { position: absolute; left: 50%; top: 12%; transform: translateX(-50%); z-index: 6; display: flex; flex-wrap: wrap;
@@ -81,29 +103,43 @@ body.annotating #ink { pointer-events: auto; cursor: crosshair; }
 /* 會議 */
 #content { flex: 1; min-height: 0; display: flex; }
 #tiles { display: none; }
-body.in-meeting #tiles { display: flex; flex-direction: column; gap: 8px; width: 180px; padding: 8px; overflow: auto; }
-.tile { position: relative; flex: none; aspect-ratio: 4 / 3; background: #333; border-radius: 8px; overflow: hidden; display: grid; place-items: center; }
+body.in-meeting #tiles { display: flex; flex-direction: column; gap: 8px; width: 196px; padding: 10px; overflow: auto; background: var(--bar); border-right: 1px solid var(--line); }
+.tile { position: relative; flex: none; aspect-ratio: 4 / 3; background: var(--panel); border-radius: 10px; overflow: hidden; display: grid; place-items: center;
+  outline: 2px solid transparent; outline-offset: -2px; transition: outline-color .2s; }
+.tile.presenting { outline-color: var(--amber); }
 .tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .tile.self video { transform: scaleX(-1); }
 .tile.cam-off video { visibility: hidden; }
-.tile em { position: relative; font-size: 13px; font-style: normal; opacity: .8; text-shadow: 0 1px 3px #000; }
-.tile span { position: absolute; left: 4px; bottom: 4px; max-width: calc(100% - 8px); padding: 1px 8px; border-radius: 8px; background: #000a;
-  font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile em { position: relative; font-size: 13px; font-style: normal; color: var(--muted); }
+.tile span { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); padding: 2px 8px; border-radius: 6px; background: #000b;
+  font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 主持人：指定主講者的按鈕，滑過格子才出現（觸控螢幕一直顯示） */
+.tile .pick { position: absolute; top: 6px; right: 6px; padding: 3px 8px; border: 0; border-radius: 6px; background: #000b; color: #fff; font-size: 12px;
+  cursor: pointer; opacity: 0; transition: opacity .15s; }
+.tile:hover .pick, .tile.presenting .pick, .tile .pick:focus-visible { opacity: 1; }
+.tile .pick:hover { background: var(--amber); color: #000; }
+@media (hover: none) { .tile .pick { opacity: 1; } }
 @media (orientation: portrait) { /* 手機直拿、窄視窗：視訊改成上方一排 */
   #content { flex-direction: column; }
-  body.in-meeting #tiles { flex-direction: row; width: auto; height: 116px; }
+  body.in-meeting #tiles { flex-direction: row; width: auto; height: 116px; border-right: 0; border-bottom: 1px solid var(--line); }
   body.in-meeting .tile { height: 100%; }
 }
-:is(#cam-toggle, #mic-toggle)[aria-pressed="true"] { background: #2e7d32; color: #fff; }
-:is(#cam-toggle, #mic-toggle)[aria-pressed="false"] { background: #c62828; color: #fff; }
+@media (max-width: 600px) { #toolbar .brand, #file { display: none; } #toolbar { gap: 6px; padding: 6px 8px; } }
 body:not(.in-meeting) :is(#meeting-copy, #meeting-leave, #cam-toggle, #mic-toggle), body.in-meeting #meeting-create { display: none; }
-/* 與會者只能觀看：藏起講者的控制項，影片由講者同步 */
-body.viewer :is(#upload-form, #meeting-create, #gesture-toggle, #portrait-toggle, #portrait-layout, #portrait-opacity-wrap,
-  #annotate-toggle, #ink-clear, #debug-toggle, #prev, #next) { display: none; }
+/* 不是主持人：不能換簡報 */
+body.guest #upload-form { display: none; }
+/* 沒有操控權（與會者，或主講者在時的主持人）：藏起控制項，影片由操控的人同步 */
+body.viewer :is(#upload-form, #meeting-create, #toolbar .tools, #prev, #next) { display: none; }
 body.viewer #videos video { pointer-events: none; }
-#join-dialog { border: 0; border-radius: 12px; padding: 20px 28px; background: var(--bar); color: var(--fg); min-width: 300px; }
-#join-dialog::backdrop { background: #000a; }
-#join-dialog h2 { margin: 0 0 14px; font-size: 20px; }
+#join-dialog { border: 1px solid var(--line); border-radius: 16px; padding: 24px 28px; background: var(--bar); color: var(--fg); min-width: 320px; box-shadow: 0 20px 60px #000c; }
+#join-dialog::backdrop { background: #0009; backdrop-filter: blur(3px); }
+#join-dialog h2 { margin: 0 0 16px; font-size: 20px; }
 #join-form { display: flex; flex-direction: column; gap: 12px; }
 #join-form[hidden] { display: none; }
-#join-dialog input, #join-dialog button { font-size: 16px; padding: 6px 10px; }
+#join-form label:has(#join-name) { display: flex; flex-direction: column; gap: 6px; color: var(--muted); }
+#join-form label:has([type=checkbox]) { display: flex; align-items: center; gap: 8px; }
+#join-dialog input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--accent); }
+#join-name { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); font-size: 16px; }
+#join-name:focus { outline: 2px solid var(--accent); border-color: transparent; }
+#join-dialog button { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; cursor: pointer; }
+#join-msg:empty { display: none; }

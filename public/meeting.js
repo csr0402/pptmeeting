@@ -3,8 +3,10 @@
 import {
   state, loadDeck, goToPage, setVideoState, setPointer, setBlack, isBlack, setReadOnly, resendVideos,
 } from './player.js';
-import { addInk, clearInk, loadInk, getInk } from './annotate.js';
-import { enter, addPeer, removePeer, setPeerState, onSignal, leaveCall, setCam, setMic, wanted } from './rtc.js';
+import { addInk, clearInk, loadInk, getInk, setMode } from './annotate.js';
+import { enter, addPeer, removePeer, setPeerState, setPresenter, onSignal, leaveCall, setCam, setMic, wanted } from './rtc.js';
+import { stopGesture } from './gesture.js';
+import { stopPortrait } from './segment.js';
 
 const { io } = globalThis; // /socket.io/socket.io.js
 const $ = (id) => document.getElementById(id);
@@ -17,11 +19,25 @@ let joined = false;
 let finished = false; // 會議結束或被取代：不再重連
 let synced = false;  // 講者：本機狀態已經跟伺服器一致過（斷線重連時以本機為準）
 let mediaStarted = false;
+let presenter = null; // 主持人指定的主講者 peerId；null = 主持人自己操控
 const peers = new Map();
 // 會議目前的簡報狀態；簡報還在載入時先記在這裡，載完再套用
 const room = { deckId: null, page: 1, video: null, videoAt: 0 };
 
 const isHost = () => Boolean(me?.hostToken);
+/** 目前能不能控制簡報：有主講者時只有主講者，否則是主持人 */
+const isController = () => (presenter ? presenter === socket?.id : isHost());
+
+/** 主講者換人：切換自己能不能控制簡報；失去操控權時關掉手勢、批註、人像 */
+function applyPresenter(id) {
+  const was = !state.readOnly;
+  presenter = id;
+  setPresenter(id);
+  setPointer(null);
+  const now = isController();
+  setReadOnly(!now);
+  if (was && !now) { stopGesture(); setMode('normal'); stopPortrait(); }
+}
 const tokenKey = (id) => `host:${id}`; // sessionStorage：只有這個分頁是講者
 
 // --- 連線 ---
@@ -33,7 +49,7 @@ function connect() {
       joined = true;
       dialog.close();
       document.body.classList.add('in-meeting');
-      if (isHost() && synced) pushLocalState();
+      if (isController() && synced) pushLocalState();
       synced = true;
     });
   });
@@ -49,14 +65,15 @@ function connect() {
     const self = { peerId: socket.id, name: me.name, host: isHost() };
     enter({ socket, self, peers: s.peers, ice: s.iceServers });
     peers.set(socket.id, self);
+    applyPresenter(s.presenter ?? null);
     if (!mediaStarted) { // 斷線重連時沿用原本的鏡頭與麥克風
       mediaStarted = true;
       if (wanted('cam')) setCam(true);
       if (wanted('mic')) setMic(true);
     }
     statusEl.textContent = idleText();
-    // 講者剛建立會議或斷線重連：本機的簡報就是會議的簡報，以本機為準
-    if (isHost() && state.deckId && state.deckId === s.deckId) {
+    // 主持人剛建立會議或斷線重連（沒有主講者時）：本機的簡報就是會議的簡報，以本機為準
+    if (isController() && state.deckId && state.deckId === s.deckId) {
       Object.assign(room, { deckId: s.deckId, page: state.page });
       synced = true;
       return;
@@ -77,6 +94,11 @@ function connect() {
   });
 
   socket.on('media-state', setPeerState);
+  socket.on('presenter', ({ peerId }) => {
+    applyPresenter(peerId);
+    const p = peers.get(peerId);
+    notify(peerId === socket.id ? '你現在是主講者，可以翻頁、用雷射筆和批註' : p ? `${p.name} 成為主講者` : '主持人收回了操控權');
+  });
   socket.on('signal', onSignal);
 
   socket.on('deck-loaded', ({ deckId }) => {
@@ -130,7 +152,7 @@ function applyVideo() {
 document.addEventListener('videos-ready', () => { if (joined && !isHost()) applyVideo(); });
 
 // --- 講者 → 伺服器 ---
-const send = (event, msg) => { if (joined && isHost()) socket.emit(event, msg); };
+const send = (event, msg) => { if (joined && isController()) socket.emit(event, msg); };
 const inRoomDeck = () => state.deckId === room.deckId;
 
 document.addEventListener('slide-change', ({ detail: { page, source } }) => {
@@ -157,8 +179,8 @@ function pushLocalState() {
 // --- 介面 ---
 /** 沒有新通知時狀態列顯示什麼 */
 function idleText() {
-  if (isHost()) return '';
-  if (![...peers.values()].some((p) => p.host)) return '講者不在線上，等待講者回來…';
+  if (isController()) return '';
+  if (!presenter && ![...peers.values()].some((p) => p.host)) return '講者不在線上，等待講者回來…';
   return room.deckId ? '' : '等待講者上傳簡報…';
 }
 
@@ -192,6 +214,7 @@ function finish(text) {
 
 function start({ roomId, name, hostToken }) {
   me = { roomId, name, hostToken };
+  document.body.classList.toggle('guest', !hostToken);
   if (hostToken) state.room = { uploadUrl: `/api/rooms/${roomId}/deck`, headers: { 'x-host-token': hostToken } };
   else setReadOnly(true);
   leaveBtn.textContent = hostToken ? '結束會議' : '離開';
@@ -242,6 +265,9 @@ joinForm.addEventListener('submit', (e) => {
   for (const k of ['cam', 'mic']) sessionStorage.setItem(k, $(`join-${k}`).checked ? '1' : '0');
   joinMsg.textContent = '加入中…';
   start({ roomId, name });
+});
+document.addEventListener('presenter-pick', ({ detail }) => {
+  if (joined && isHost()) socket.emit('set-presenter', { peerId: detail }, (res) => res.error && notify(res.error));
 });
 dialog.addEventListener('cancel', (e) => e.preventDefault()); // Esc 不關閉
 $('join-end').addEventListener('click', () => { location.href = '/'; });

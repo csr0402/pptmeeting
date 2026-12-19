@@ -324,7 +324,10 @@ function updatePointer(tip) {
   }
   const { x0, x1, y0, y1 } = CONFIG.pointerRegion;
   const clamp = (v) => Math.min(1, Math.max(0, v));
-  const target = { x: clamp((1 - tip.x - x0) / (x1 - x0)), y: clamp((tip.y - y0) / (y1 - y0)) }; // 1 - x：鏡像，手往右點往右
+  // 人像全畫面時直接對到畫面上看得到的指尖（segment.js 提供），否則用 pointerRegion 放大到整張投影片
+  const mapped = CONFIG.portrait.fingerToPage?.(tip);
+  const target = mapped ? { x: clamp(mapped.x), y: clamp(mapped.y) }
+    : { x: clamp((1 - tip.x - x0) / (x1 - x0)), y: clamp((tip.y - y0) / (y1 - y0)) }; // 1 - x：鏡像，手往右點往右
   const k = pointer ? CONFIG.pointerSmoothing : 0;
   pointer = { x: pointer ? pointer.x * k + target.x * (1 - k) : target.x, y: pointer ? pointer.y * k + target.y * (1 - k) : target.y };
   if (now - lastPointerSent < 1000 / CONFIG.pointerMaxHz) return;
