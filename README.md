@@ -2,6 +2,9 @@
 
 規格書：[docs/SDD.md](docs/SDD.md)
 
+## 一鍵啟動（Windows）
+在專案資料夾按兩下 **`啟動會議.cmd`**：自動安裝套件（第一次）、開伺服器、建立 cloudflared 通道，用通道網址打開瀏覽器，網址也會複製到剪貼簿。會議結束後在黑色視窗按 Enter 或直接關掉，伺服器和通道會一起關閉。沒裝 cloudflared 時只開本機網址。
+
 ## Windows 安裝與執行
 
 1. 安裝 Node.js 20 以上（https://nodejs.org/）
