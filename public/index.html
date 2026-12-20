@@ -19,8 +19,13 @@
       <button id="meeting-copy">🔗 複製連結</button>
       <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
       <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
+      <button id="hand-toggle" aria-pressed="false" title="舉手">✋ 舉手</button>
+      <button id="react-toggle" popovertarget="react-menu" title="表情反應">😀</button>
+      <button id="people-toggle" aria-pressed="false" title="參與者">👥</button>
+      <button id="chat-toggle" aria-pressed="false" title="聊天">💬</button>
       <button id="meeting-leave" class="danger">離開</button>
     </div>
+    <div id="react-menu" popover></div>
     <span id="status" role="status"></span>
     <span class="spacer"></span>
     <div class="group tools">
@@ -63,6 +68,14 @@
       <p>傾斜手掌左右選，握拳確認，再比 ✌ 取消</p>
     </div>
   </main>
+  <aside id="panel" hidden>
+    <header><h2></h2><button id="panel-close" title="關閉">✕</button></header>
+    <ul id="people"></ul>
+    <div id="chat">
+      <ol id="chat-log"></ol>
+      <form id="chat-form"><input id="chat-input" maxlength="500" autocomplete="off" placeholder="傳訊息給所有人"><button>傳送</button></form>
+    </div>
+  </aside>
   </div>
   <aside id="cam">
     <div id="cam-view">

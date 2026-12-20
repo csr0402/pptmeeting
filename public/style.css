@@ -143,3 +143,50 @@ body.viewer #videos video { pointer-events: none; }
 #join-name:focus { outline: 2px solid var(--accent); border-color: transparent; }
 #join-dialog button { padding: 9px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #fff; font-size: 16px; cursor: pointer; }
 #join-msg:empty { display: none; }
+
+/* 第 4 段：說話中、舉手、側欄（參與者／聊天）、表情 */
+.tile.speaking { outline-color: var(--green); }
+.tile.presenting.speaking { box-shadow: inset 0 0 0 4px var(--green); }
+body:not(.in-meeting) :is(#hand-toggle, #react-toggle, #people-toggle, #chat-toggle) { display: none; }
+#toolbar #hand-toggle[aria-pressed="true"] { background: var(--amber); color: #000; }
+#toolbar :is(#people-toggle, #chat-toggle)[aria-pressed="true"] { background: var(--accent); color: #fff; }
+#chat-toggle { position: relative; }
+#chat-toggle[data-unread]::after { content: attr(data-unread); position: absolute; top: -2px; right: -2px; min-width: 16px; height: 16px; padding: 0 4px;
+  border-radius: 8px; background: var(--red); color: #fff; font-size: 11px; line-height: 16px; }
+#react-toggle { anchor-name: --react; }
+#react-menu { position-anchor: --react; position-area: bottom; inset: auto; margin: 6px 0 0; padding: 6px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--panel); box-shadow: 0 8px 24px #000c; }
+#react-menu:popover-open { display: flex; gap: 2px; }
+#react-menu button { width: 40px; height: 40px; border: 0; border-radius: 8px; background: transparent; font-size: 22px; cursor: pointer; }
+#react-menu button:hover { background: #ffffff1a; transform: scale(1.15); }
+
+#panel { display: flex; flex-direction: column; width: 300px; background: var(--bar); border-left: 1px solid var(--line); }
+#panel[hidden], body:not(.in-meeting) #panel { display: none; }
+#panel > header { display: flex; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+#panel h2 { flex: 1; margin: 0; font-size: 15px; }
+#panel button { border: 0; border-radius: 6px; background: #ffffff14; cursor: pointer; padding: 4px 10px; }
+#panel button:hover { background: #ffffff26; }
+#panel:not([data-tab="people"]) #people, #panel:not([data-tab="chat"]) #chat { display: none; }
+#people { list-style: none; margin: 0; padding: 6px; overflow: auto; }
+#people li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; padding: 8px; border-radius: 8px; }
+#people li:hover { background: #ffffff0a; }
+#people li > span:first-child { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#people .acts { flex-basis: 100%; display: flex; gap: 4px; }
+#people .acts button { font-size: 12px; padding: 3px 8px; }
+#people .acts [data-act="kick"] { color: #ff8a8d; }
+#chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#chat-log { flex: 1; list-style: none; margin: 0; padding: 8px 12px; overflow: auto; }
+#chat-log li { margin-bottom: 10px; }
+#chat-log b { font-size: 13px; margin-right: 6px; }
+#chat-log li.me b { color: var(--accent); }
+#chat-log time { font-size: 11px; color: var(--muted); }
+#chat-log p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#chat-form { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
+#chat-input { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); }
+#chat-input:focus { outline: 2px solid var(--accent); border-color: transparent; }
+@media (orientation: portrait) { #panel { width: auto; height: 40%; border-left: 0; border-top: 1px solid var(--line); } }
+
+.reaction { position: absolute; bottom: 8%; z-index: 7; display: flex; flex-direction: column; align-items: center; font-size: 44px; pointer-events: none;
+  animation: float-up 3s ease-out forwards; }
+.reaction small { font-size: 12px; padding: 1px 6px; border-radius: 6px; background: #000b; }
+@keyframes float-up { from { transform: translateY(0); opacity: 0; } 10% { opacity: 1; } 75% { opacity: 1; } to { transform: translateY(-45vh); opacity: 0; } }

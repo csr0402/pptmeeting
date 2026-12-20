@@ -39,7 +39,7 @@ function makeTile(peer) {
 
 function updateTile(t) {
   const { peer } = t, presenting = peer.peerId === presenterId;
-  t.label.textContent = `${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${presenting ? '🎤 ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
+  t.label.textContent = `${peer.hand ? '✋ ' : ''}${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${presenting ? '🎤 ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
   t.el.classList.toggle('presenting', presenting);
   const pick = t.el.querySelector('.pick');
   if (pick) pick.textContent = presenting ? '收回主講' : '設為主講者';
@@ -47,7 +47,43 @@ function updateTile(t) {
   const s = t.pc?.connectionState;
   t.state.textContent = !t.pc || s === 'connected' ? (peer.cam ? '' : '鏡頭關閉')
     : s === 'failed' ? '影音連不上，重試中…' : '連線中…';
+  document.dispatchEvent(new Event('peers-changed')); // 側欄的參與者清單跟著更新
 }
+
+/** panel.js：舉手狀態改了，重畫格子 */
+export function refreshTile(peerId) {
+  const t = tiles.get(peerId);
+  if (t) updateTile(t);
+}
+
+// --- 說話中：每 0.1 秒量一次音量，超過門檻的格子亮綠框（放開後留 0.5 秒，免得字和字之間閃爍）---
+const SPEAK_RMS = 0.02, SPEAK_HOLD_MS = 500;
+let actx = null;
+function meter(t, track) {
+  t.meter?.disconnect();
+  t.meter = null;
+  if (!track) return;
+  actx ??= new AudioContext();
+  actx.resume().catch(() => {}); // 還沒點過頁面時會被擋，下面 pointerdown 再試
+  const an = actx.createAnalyser();
+  an.fftSize = 512;
+  actx.createMediaStreamSource(new MediaStream([track])).connect(an);
+  t.meter = an;
+}
+const buf = new Float32Array(512);
+setInterval(() => {
+  const now = performance.now();
+  for (const t of tiles.values()) {
+    if (t.meter && t.peer.mic) {
+      t.meter.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      if (Math.sqrt(sum / buf.length) > SPEAK_RMS) t.loudAt = now;
+    }
+    t.el.classList.toggle('speaking', t.peer.mic && now - (t.loudAt ?? -Infinity) < SPEAK_HOLD_MS);
+  }
+}, 100);
+document.addEventListener('pointerdown', () => actx?.resume().catch(() => {}));
 
 /** 重新進入會議：關掉舊連線，對會議裡的每個人發起新連線 */
 export function enter({ socket: s, self, peers, ice }) {
@@ -58,6 +94,7 @@ export function enter({ socket: s, self, peers, ice }) {
   tiles.set(selfId, t);
   updateTile(t);
   showSelf();
+  meter(t, local.audio);
   for (const p of peers) addPeer(p, true);
   sendState();
 }
@@ -73,9 +110,11 @@ export function removePeer(peerId) {
   const t = tiles.get(peerId);
   if (!t) return;
   t.pc?.close();
+  meter(t, null);
   t.video.srcObject = t.audio.srcObject = t.pv.srcObject = null;
   t.el.remove();
   tiles.delete(peerId);
+  document.dispatchEvent(new Event('peers-changed'));
   updateRemotePortrait();
 }
 
@@ -130,7 +169,7 @@ function openConnection(t, offer) {
     const slot = SLOTS[pc.getTransceivers().indexOf(transceiver)];
     const el = slot === 'portrait' ? t.pv : t[track.kind];
     el.srcObject = new MediaStream([track]);
-    if (slot === 'audio') playAudio(t.audio);
+    if (slot === 'audio') { playAudio(t.audio); meter(t, track); }
     if (slot === 'portrait') { t.pv.play().catch(() => {}); updateRemotePortrait(); }
   };
   pc.onconnectionstatechange = () => {
@@ -171,6 +210,7 @@ function setLocal(slot, track) {
     pc?.getTransceivers()[SLOTS.indexOf(slot)]?.sender.replaceTrack(track).catch(() => {}); // 連線剛好關閉
   }
   if (slot === 'video') showSelf();
+  if (slot === 'audio' && tiles.has(selfId)) meter(tiles.get(selfId), track);
   sendState();
 }
 

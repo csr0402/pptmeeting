@@ -7,6 +7,7 @@ import { addInk, clearInk, loadInk, getInk, setMode } from './annotate.js';
 import { enter, addPeer, removePeer, setPeerState, setPresenter, onSignal, leaveCall, setCam, setMic, wanted } from './rtc.js';
 import { stopGesture } from './gesture.js';
 import { stopPortrait } from './segment.js';
+import { attachPanel } from './panel.js';
 
 const { io } = globalThis; // /socket.io/socket.io.js
 const $ = (id) => document.getElementById(id);
@@ -43,6 +44,7 @@ const tokenKey = (id) => `host:${id}`; // sessionStorage：只有這個分頁是
 // --- 連線 ---
 function connect() {
   socket = io();
+  attachPanel(socket, { peers, isHost, presenter: () => presenter, notify });
   socket.on('connect', () => {
     socket.emit('join', me, (res) => {
       if (res.error) return fail(res.error);
@@ -62,7 +64,7 @@ function connect() {
   socket.on('room-state', async (s) => {
     peers.clear();
     for (const p of s.peers) peers.set(p.peerId, p);
-    const self = { peerId: socket.id, name: me.name, host: isHost() };
+    const self = { peerId: socket.id, name: me.name, host: isHost(), hand: false };
     enter({ socket, self, peers: s.peers, ice: s.iceServers });
     peers.set(socket.id, self);
     applyPresenter(s.presenter ?? null);
@@ -120,6 +122,7 @@ function connect() {
   socket.on('ink-clear', clearInk);
 
   socket.on('room-ended', () => finish('會議已結束'));
+  socket.on('kicked', () => finish('主持人已將你移出會議'));
   socket.on('replaced', () => finish('你已在另一個分頁以講者身分加入，這個分頁已離線'));
 }
 
