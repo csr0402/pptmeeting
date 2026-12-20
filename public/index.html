@@ -17,6 +17,7 @@
     <div class="group">
       <button id="meeting-create" class="primary" title="產生分享連結，其他人用連結加入">建立會議</button>
       <button id="meeting-copy">🔗 複製連結</button>
+      <button id="invite-toggle" popovertarget="invite" title="顯示會議連結的 QR code，手機掃描加入">📱 QR</button>
       <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
       <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
       <button id="screen-toggle" aria-pressed="false" title="分享螢幕或視窗">🖥 分享</button>
@@ -27,6 +28,12 @@
       <button id="meeting-leave" class="danger">離開</button>
     </div>
     <div id="react-menu" popover></div>
+    <div id="invite" popover>
+      <h3>用手機掃描加入會議</h3>
+      <canvas id="invite-qr"></canvas>
+      <p id="invite-link"></p>
+      <p id="invite-warn" hidden>⚠ 目前用本機網址開啟，別的裝置掃了連不到。請用「啟動會議.cmd」開出來的 https 網址建立會議。</p>
+    </div>
     <button id="settings-toggle" popovertarget="settings-menu" title="鏡頭、麥克風、背景模糊">⚙</button>
     <div id="settings-menu" popover>
       <label>鏡頭 <select id="cam-select"></select></label>

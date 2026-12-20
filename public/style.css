@@ -216,3 +216,13 @@ body:not(.in-meeting) #screen-toggle, #screen-toggle[hidden] { display: none; }
 #lobby button { padding: 5px 12px; border: 0; border-radius: 7px; cursor: pointer; }
 #lobby .allow { background: var(--accent); color: #fff; }
 #lobby .deny { background: #ffffff14; }
+
+/* 邀請框：會議連結 QR code */
+body:not(.in-meeting) #invite-toggle { display: none; }
+#invite-toggle { anchor-name: --invite; }
+#invite { position-anchor: --invite; position-area: bottom; inset: auto; margin: 6px 0 0; padding: 16px 18px; width: 300px; border: 1px solid var(--line);
+  border-radius: 14px; background: var(--panel); color: var(--fg); box-shadow: 0 12px 32px #000c; text-align: center; }
+#invite h3 { margin: 0 0 12px; font-size: 15px; }
+#invite-qr { display: block; width: 220px; height: 220px; margin: 0 auto; border-radius: 8px; image-rendering: pixelated; }
+#invite-link { margin: 10px 0 0; font-size: 12px; color: var(--muted); overflow-wrap: anywhere; user-select: all; }
+#invite-warn { margin: 10px 0 0; font-size: 12px; color: var(--amber); text-align: left; }

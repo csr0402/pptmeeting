@@ -10,6 +10,7 @@ import {
 import { stopGesture } from './gesture.js';
 import { stopPortrait } from './segment.js';
 import { attachPanel } from './panel.js';
+import { drawQr } from './qr.js';
 
 const { io } = globalThis; // /socket.io/socket.io.js
 const $ = (id) => document.getElementById(id);
@@ -266,14 +267,26 @@ createBtn.addEventListener('click', async () => {
     history.replaceState(null, '', joinUrl);
     synced = true; // 建立前翻到的頁、畫的筆跡一併帶進會議
     start({ roomId, name: '講者', hostToken });
+    invite.showPopover();
   } catch (e) {
     statusEl.textContent = `無法建立會議：${e.message}`;
     createBtn.disabled = false;
   }
 });
 
+const joinUrl = () => `${location.origin}/?room=${me.roomId}`; // 給別人的會議連結（不含講者身分）
+
+// 邀請框：會議連結的 QR code，手機掃描就能加入；建立會議後自動打開一次
+const invite = $('invite');
+invite.addEventListener('toggle', (e) => {
+  if (e.newState !== 'open' || !me) return;
+  drawQr($('invite-qr'), joinUrl(), 5);
+  $('invite-link').textContent = joinUrl();
+  $('invite-warn').hidden = !/^(localhost|127\.|\[::1\])/.test(location.hostname);
+});
+
 copyBtn.addEventListener('click', async () => {
-  const url = `${location.origin}/?room=${me.roomId}`;
+  const url = joinUrl();
   try {
     await navigator.clipboard.writeText(url);
     notify('已複製連結');

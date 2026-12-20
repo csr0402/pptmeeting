@@ -1,4 +1,4 @@
-﻿# 一鍵啟動：開伺服器 → 開 cloudflared 通道 → 用通道網址打開瀏覽器，網址同時複製到剪貼簿。
+﻿# 一鍵啟動：開伺服器 → 開 cloudflared 通道 → 用通道網址打開瀏覽器。
 # 由專案根目錄的「啟動會議.cmd」呼叫。關掉這個視窗或按 Enter，伺服器和通道會一起關掉。
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -63,12 +63,13 @@ try {
   }
 
   # 4. 開瀏覽器
-  Set-Clipboard $url
   Start-Process $url
   Write-Host ''
-  Write-Host '  ✅ 準備好了！瀏覽器已打開：' -ForegroundColor Green
+  Write-Host '  ✅ 準備好了！瀏覽器已打開（這是你自己用的網址，不要傳給別人）：' -ForegroundColor Green
   Write-Host "     $url" -ForegroundColor Cyan
-  Write-Host '     （網址已複製。上傳簡報 → 建立會議 → 複製連結傳給其他人）'
+  Write-Host ''
+  Write-Host '  接下來：上傳簡報 → 按「建立會議」→ 用畫面上的 QR code 或「複製連結」邀請別人' -ForegroundColor Yellow
+  Write-Host '  （別人要用會議連結 …/?room=xxxx 才進得來，只開上面的網址會變成新的空房間）'
   Write-Host ''
   Read-Host '會議結束後按 Enter（或直接關掉這個視窗），伺服器和通道會一起關閉'
 } finally {
