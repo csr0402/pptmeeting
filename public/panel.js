@@ -13,7 +13,9 @@ let socket = null, ctx = null, unread = 0;
 /** ctx: { peers: Map, isHost(), presenter(), notify(text) } */
 export function attachPanel(s, c) {
   socket = s; ctx = c;
-  socket.on('room-state', ({ chat }) => {
+  socket.on('waiting', renderLobby);
+  socket.on('room-state', ({ chat, waiting }) => {
+    renderLobby(waiting ?? []);
     log.replaceChildren();
     for (const m of chat) addChat(m, false);
     handBtn.setAttribute('aria-pressed', 'false'); // 重新連線＝新的人，手是放下的
@@ -33,6 +35,25 @@ export function attachPanel(s, c) {
   });
   socket.on('reaction', ({ peerId, emoji }) => float(emoji, ctx.peers.get(peerId)?.name ?? ''));
   socket.on('force-mute', () => { setMic(false); ctx.notify('主持人把你靜音了'); });
+}
+
+// --- 等候室（第 6 段）：主持人看到誰在等，按允許或拒絕 ---
+const lobby = $('lobby');
+function renderLobby(list) {
+  lobby.hidden = !list.length;
+  lobby.replaceChildren(...list.map(({ id, name }) => {
+    const row = document.createElement('div'), text = document.createElement('span');
+    text.textContent = `${name} 想加入會議`;
+    const btn = (allow, label) => {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.className = allow ? 'allow' : 'deny';
+      b.addEventListener('click', () => socket.emit('admit', { id, allow }, (res) => res?.error && ctx.notify(res.error)));
+      return b;
+    };
+    row.append(text, btn(true, '允許'), btn(false, '拒絕'));
+    return row;
+  }));
 }
 
 // --- 參與者清單 ---

@@ -42,6 +42,7 @@ function applyPresenter(id) {
   if (was && !now) { stopGesture(); setMode('normal'); stopPortrait(); }
 }
 const tokenKey = (id) => `host:${id}`; // sessionStorage：只有這個分頁是講者
+const guestKey = (id) => `guest:${id}`; // sessionStorage：主持人允許過的通行碼
 
 // --- 連線 ---
 function connect() {
@@ -50,12 +51,23 @@ function connect() {
   socket.on('connect', () => {
     socket.emit('join', me, (res) => {
       if (res.error) return fail(res.error);
-      joined = true;
-      dialog.close();
-      document.body.classList.add('in-meeting');
-      if (isController() && synced) pushLocalState();
-      synced = true;
+      if (res.waiting) { // 等候室：等主持人允許（admitted 事件）
+        joinForm.hidden = true;
+        joinMsg.textContent = '已送出加入要求，等待主持人允許…';
+        if (!dialog.open) dialog.showModal();
+        return;
+      }
+      onJoined();
     });
+  });
+  socket.on('admitted', ({ guestToken }) => {
+    me.guestToken = guestToken;
+    sessionStorage.setItem(guestKey(me.roomId), guestToken); // 重新整理、斷線重連不必再等
+    onJoined();
+  });
+  socket.on('join-denied', () => {
+    sessionStorage.removeItem(guestKey(me.roomId));
+    fail('主持人沒有讓你加入會議');
   });
   socket.on('disconnect', () => {
     joined = false;
@@ -134,6 +146,15 @@ function connect() {
   socket.on('replaced', () => finish('你已在另一個分頁以講者身分加入，這個分頁已離線'));
 }
 
+function onJoined() {
+  joined = true;
+  joinForm.hidden = false;
+  dialog.close();
+  document.body.classList.add('in-meeting');
+  if (isController() && synced) pushLocalState();
+  synced = true;
+}
+
 /** 載入會議的簡報；載入期間可能又翻頁或換簡報，載完以最新狀態為準 */
 async function applyDeck() {
   const want = room.deckId;
@@ -207,6 +228,7 @@ function fail(error) {
   if (isHost() || synced) return finish(error);
   socket.disconnect();
   socket = null;
+  joinForm.hidden = false;
   joinMsg.textContent = error;
   if (!dialog.open) dialog.showModal();
 }
@@ -224,7 +246,7 @@ function finish(text) {
 }
 
 function start({ roomId, name, hostToken }) {
-  me = { roomId, name, hostToken };
+  me = { roomId, name, hostToken, guestToken: hostToken ? undefined : sessionStorage.getItem(guestKey(roomId)) ?? undefined };
   document.body.classList.toggle('guest', !hostToken);
   if (hostToken) state.room = { uploadUrl: `/api/rooms/${roomId}/deck`, headers: { 'x-host-token': hostToken } };
   else setReadOnly(true);
