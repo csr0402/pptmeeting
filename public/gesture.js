@@ -29,6 +29,8 @@ export const CONFIG = {
   pointerRegion: { x0: 0.2, x1: 0.8, y0: 0.15, y1: 0.75 }, // 鏡像後的畫面比例
   pointerSmoothing: 0.5,        // 0 = 不平滑，越接近 1 越穩但越慢
   pointerMaxHz: 20,             // 規格書：雷射筆最多 20 次/秒
+  pointStartFrames: 3,          // 連續幾幀指著才出現雷射筆／下筆
+  pointReleaseFrames: 4,        // 連續幾幀沒指著（含沒偵測到手）才消失／提筆，偶爾漏一兩幀不會斷筆
 
   // 傾斜翻頁：張開手掌往講者右邊傾斜 → 下一頁，往左 → 上一頁
   tiltEnabled: true,
@@ -288,12 +290,14 @@ function processFrame(t, mediaTime) {
     wrist: hand ? { x: hand[0].x, y: hand[0].y } : null, // 原始座標（未鏡像）
     indexTip: hand ? { x: hand[8].x, y: hand[8].y } : null,
     tilt: hand ? handTilt(hand) : null,
+    pose: hand ? indexOnly(hand) : false,
     fps,
     inferMs,
   };
   const { action, locked, stable, holdProgress, swipe, pointing, menu } = rules.update(frame);
   Object.assign(frame, { action, locked, stable, menu });
-  updatePointer(pointing ? frame.indexTip : null);
+  if (!pointing) updatePointer(null);
+  else if (frame.indexTip) updatePointer(frame.indexTip); // 指著但這一幀沒偵測到手：停在原地，不提筆
 
   draw(shown);
   label.textContent = frame.gesture
@@ -321,6 +325,18 @@ function handTilt(hand) {
   const aspect = video.videoWidth / video.videoHeight || 4 / 3;
   const vx = (hand[9].x - hand[0].x) * aspect, vy = hand[9].y - hand[0].y;
   return (Math.atan2(-vx, -vy) * 180) / Math.PI;
+}
+
+/**
+ * 骨架判斷「只有食指伸直」：食指指尖離手腕比第二關節遠，中指、無名指、小指的指尖比第二關節近（彎起來）。
+ * 不看分類器信心值，手指朝哪個方向都算（Pointing_Up 只認往上指）。z 一起算，手指朝鏡頭時也比較準。
+ */
+function indexOnly(hand) {
+  const aspect = video.videoWidth / video.videoHeight || 4 / 3;
+  const d = (a, b) => Math.hypot((hand[a].x - hand[b].x) * aspect, hand[a].y - hand[b].y, (hand[a].z - hand[b].z) * aspect);
+  const extended = d(0, 8) > d(0, 6) * 1.15;
+  const curled = [[12, 10], [16, 14], [20, 18]].every(([tip, pip]) => d(0, tip) < d(0, pip) * 1.05);
+  return extended && curled;
 }
 
 function draw(hand) {

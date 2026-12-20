@@ -21,7 +21,16 @@ export function createRules(cfg) {
     tiltRun: { dir: 0, n: 0 }, // 連續傾斜同一方向的幀數
     tiltArmed: true,           // 扶正後才能再觸發傾斜翻頁
     menu: null,                // 模式選單（比 ✌ 叫出）{ choice: MENU 其中一個, lastAt }
+    pen: { on: false, hit: 0, miss: 0 }, // 雷射筆／畫筆：連續 pointStartFrames 幀指著才出現，連續 pointReleaseFrames 幀沒指著才消失
   };
+
+  /** 這一幀有沒有「指著」：分類器說 Pointing_Up，或骨架是「只有食指伸直」（pose）；沒偵測到手算沒指著 */
+  function updatePen(hit) {
+    const p = s.pen;
+    if (hit) { p.hit++; p.miss = 0; if (p.hit >= cfg.pointStartFrames) p.on = true; }
+    else { p.miss++; p.hit = 0; if (p.miss >= cfg.pointReleaseFrames) p.on = false; }
+    return !s.locked && p.on;
+  }
 
   function reset() {
     s.run = { g: null, n: 0 };
@@ -64,7 +73,7 @@ export function createRules(cfg) {
    * pointing：是否顯示雷射筆／畫筆（解鎖且確認為 Pointing_Up）
    * menu：模式選單開著時 { choice }，否則 null。選單開著時傾斜＝游標左右移一格、握拳＝確認，不會翻頁或黑屏
    */
-  function update({ t, gesture, score, wrist, tilt = 0 }) {
+  function update({ t, gesture, score, wrist, tilt = 0, pose = false }) {
     let action = null;
 
     if (!s.locked && t - s.lastActivity > cfg.autoLockMs) {
@@ -78,10 +87,11 @@ export function createRules(cfg) {
     }
     const menuOut = () => (s.menu ? { choice: s.menu.choice } : null);
 
-    if (!gesture || !wrist) { // 沒偵測到手：清空狀態
+    if (!gesture || !wrist) { // 沒偵測到手：清空狀態（畫筆不立刻提起，偶爾一兩幀沒偵測到不會斷筆）
       reset();
       if (s.peak && s.peak.reason !== '觸發' && !s.peak.lost) s.peak = { ...s.peak, lost: true, reason: `${s.peak.reason}，之後手消失` };
-      return { action, locked: s.locked, stable: null, holdProgress: 0, swipe: s.peak, menu: menuOut() };
+      const pointing = updatePen(false);
+      return { action, locked: s.locked, stable: null, holdProgress: 0, swipe: s.peak, pointing, menu: menuOut() };
     }
 
     // 靜態手勢：信心值門檻 + 連續幀數。Open_Palm 另有較低門檻（停留 1 秒、揮手位移本身已防誤觸）
@@ -107,8 +117,9 @@ export function createRules(cfg) {
         action = act('blackout', t);
       }
     }
-    // 食指指向 → 雷射筆（FR-12）；指著的時候算「有動作」，不會自動鎖回
-    const pointing = !s.locked && s.stable === 'Pointing_Up';
+    // 食指指向 → 雷射筆、畫筆（FR-12、25）；指著的時候算「有動作」，不會自動鎖回。
+    // 不要求分類器信心值連續 stableFrames 幀過門檻：手指往下或往側邊指、移動中信心值會掉，畫到一半就斷
+    const pointing = updatePen(gesture === 'Pointing_Up' || (pose && g !== 'Victory' && g !== 'Closed_Fist' && g !== 'Open_Palm'));
     if (pointing) s.lastActivity = t;
 
     // 揮手軌跡：只看手掌張開的幀佔比

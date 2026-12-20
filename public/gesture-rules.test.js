@@ -9,6 +9,7 @@ const CFG = {
   swipeEnabled: true, swipeWindowMs: 500, swipeMinDistance: 0.25, swipeMaxMs: 400, swipePalmRatio: 0, swipeMinHorizontal: 2,
   tiltEnabled: true, tiltAngle: 35, tiltNeutral: 15,
   menuEnabled: true, menuTimeoutMs: 6000,
+  pointStartFrames: 3, pointReleaseFrames: 4,
 };
 const DT = 1000 / 30;
 
@@ -153,9 +154,25 @@ test('食指指向：解鎖且確認 Pointing_Up 才顯示雷射筆；指著不�
     clock.t += DT;
     pts.push(u.update({ t: clock.t, gesture: 'Pointing_Up', score: 0.9, wrist: { x: 0.5, y: 0.5 } }).pointing);
   }
-  assert.deepEqual(pts.slice(0, 4), [false, false, false, false], '前 4 幀還沒確認');
-  assert.ok(pts.slice(4).every(Boolean));
+  assert.deepEqual(pts.slice(0, 2), [false, false], '前 2 幀還沒確認');
+  assert.ok(pts.slice(2).every(Boolean));
   assert.equal(u.locked, false);
+});
+
+test('畫筆不斷筆：信心值掉、手指沒往上（骨架判斷）、漏幾幀偵測都繼續；真的換手勢才提筆', () => {
+  const { r, clock } = unlocked();
+  const step = (f) => { clock.t += DT; return r.update({ t: clock.t, wrist: { x: 0.5, y: 0.5 }, score: 0.9, ...f }).pointing; };
+  const seq = [];
+  for (let i = 0; i < 5; i++) seq.push(step({ gesture: 'Pointing_Up' }));
+  for (let i = 0; i < 10; i++) seq.push(step({ gesture: 'None', score: 0.4, pose: true }));   // 手指往下畫，分類器認不出
+  for (let i = 0; i < 3; i++) seq.push(step({ gesture: null, wrist: null }));                // 漏偵測 3 幀
+  for (let i = 0; i < 3; i++) seq.push(step({ gesture: 'Pointing_Up', score: 0.5 }));        // 信心值低
+  assert.ok(seq.slice(2).every(Boolean), JSON.stringify(seq));
+  const after = [];
+  for (let i = 0; i < 6; i++) after.push(step({ gesture: 'Open_Palm' }));                  // 張開手掌＝提筆
+  assert.deepEqual(after, [true, true, true, false, false, false]);
+  for (let i = 0; i < 6; i++) step({ gesture: 'Victory', pose: true });                      // ✌ 不算指著
+  assert.equal(step({ gesture: 'Victory', pose: true }), false);
 });
 
 test('冷卻 800 ms 內不會翻第二頁', () => {
