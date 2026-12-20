@@ -1,13 +1,17 @@
 // 視訊與語音（FR-03～05）：每兩個人之間一條 WebRTC 連線，影音不經過伺服器。
 // 後加入的人負責發 offer。音訊、視訊、人像三個通道一開始就建好，開關鏡頭或人像只換 track，不必重新協商。
 // 人像通道（第 3 段）：操控者送出「左半攝影機｜右半遮罩」的拼接畫面，收到的人自己疊到投影片上（segment.js）。
-import { useCamera } from './gesture.js';
+import { useCamera, switchCamera } from './gesture.js';
+import { startBlur, stopBlur } from './segment.js';
 
 const $ = (id) => document.getElementById(id);
 const tilesEl = $('tiles'), camBtn = $('cam-toggle'), micBtn = $('mic-toggle'), statusEl = $('status');
 
-const SLOTS = ['audio', 'video', 'portrait']; // 通道順序（transceiver 的順序兩邊一致）
-const local = { video: null, audio: null, portrait: null }; // 正在送出的 track
+const SLOTS = ['audio', 'video', 'portrait', 'screen']; // 通道順序（transceiver 的順序兩邊一致）
+const local = { video: null, audio: null, portrait: null, screen: null }; // 正在送出的 track
+let camTrack = null, blurTrack = null; // 攝影機原畫面、背景模糊後的畫面（開模糊時送後者）
+let screenOwner = null; // 正在分享螢幕的 peerId
+const screenView = $('screen-view'), screenBtn = $('screen-toggle');
 let portraitInfo = null; // 自己送出的人像版面 { layout, opacity }，null = 沒在傳
 let micTrack = null;
 let socket = null, selfId = null, iceServers = [];
@@ -39,7 +43,7 @@ function makeTile(peer) {
 
 function updateTile(t) {
   const { peer } = t, presenting = peer.peerId === presenterId;
-  t.label.textContent = `${peer.hand ? '✋ ' : ''}${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${presenting ? '🎤 ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
+  t.label.textContent = `${peer.peerId === screenOwner ? '🖥 ' : ''}${peer.hand ? '✋ ' : ''}${peer.mic ? '' : '🔇 '}${peer.host ? '⭐ ' : ''}${presenting ? '🎤 ' : ''}${peer.name}${peer.peerId === selfId ? '（我）' : ''}`;
   t.el.classList.toggle('presenting', presenting);
   const pick = t.el.querySelector('.pick');
   if (pick) pick.textContent = presenting ? '收回主講' : '設為主講者';
@@ -87,6 +91,7 @@ document.addEventListener('pointerdown', () => actx?.resume().catch(() => {}));
 
 /** 重新進入會議：關掉舊連線，對會議裡的每個人發起新連線 */
 export function enter({ socket: s, self, peers, ice }) {
+  stopScreen(); // 斷線重連：伺服器已經不記得你在分享
   for (const id of [...tiles.keys()]) removePeer(id);
   socket = s; selfId = self.peerId; iceServers = ice ?? []; selfHost = self.host;
   Object.assign(self, { cam: Boolean(local.video), mic: Boolean(local.audio) });
@@ -116,6 +121,7 @@ export function removePeer(peerId) {
   tiles.delete(peerId);
   document.dispatchEvent(new Event('peers-changed'));
   updateRemotePortrait();
+  updateScreen();
 }
 
 /** 要顯示誰的人像：目前操控的人（主講者，沒有的話是主持人），而且不是自己、對方正在傳 */
@@ -150,9 +156,13 @@ export function setPeerState({ peerId, cam, mic, portrait = null }) {
 
 /** 離開會議：關掉所有連線、鏡頭與麥克風 */
 export function leaveCall() {
+  stopScreen();
   for (const id of [...tiles.keys()]) removePeer(id);
   socket = null;
   local.video = local.audio = null;
+  camTrack = null;
+  setBlurOn(false);
+  setScreenOwner(null);
   updateRemotePortrait();
   useCamera('call', false);
   micTrack?.stop();
@@ -167,7 +177,8 @@ function openConnection(t, offer) {
   pc.onicecandidate = ({ candidate }) => { if (candidate) signal({ candidate }); };
   pc.ontrack = ({ track, transceiver }) => {
     const slot = SLOTS[pc.getTransceivers().indexOf(transceiver)];
-    const el = slot === 'portrait' ? t.pv : t[track.kind];
+    if (slot === 'screen') { t.screen = new MediaStream([track]); updateScreen(); return; }
+    const el = slot === 'portrait' ? t.pv : t[slot];
     el.srcObject = new MediaStream([track]);
     if (slot === 'audio') { playAudio(t.audio); meter(t, track); }
     if (slot === 'portrait') { t.pv.play().catch(() => {}); updateRemotePortrait(); }
@@ -250,10 +261,16 @@ function mediaError(what, e) {
   statusEl.textContent = navigator.mediaDevices ? `無法開啟${what}：${why}` : `無法開啟${what}：網址必須是 HTTPS 或 localhost`;
 }
 
+function watchCam(track) {
+  track.addEventListener('ended', () => { if (camTrack === track) setCam(false); }); // 攝影機被拔掉
+}
+
 /** 跟手勢、人像共用同一支攝影機；關掉時若手勢或人像還在用，攝影機不會關，但不再傳給別人 */
 export async function setCam(on) {
   remember('cam', on);
   if (!on) {
+    camTrack = null;
+    setBlurOn(false);
     setLocal('video', null);
     useCamera('call', false);
     return;
@@ -262,8 +279,10 @@ export async function setCam(on) {
   try {
     const track = (await useCamera('call', true)).srcObject.getVideoTracks()[0];
     if (!socket) return useCamera('call', false); // 等待授權時離開了會議
-    track.addEventListener('ended', () => { if (local.video === track) setCam(false); }); // 攝影機被拔掉
-    setLocal('video', track);
+    camTrack = track;
+    watchCam(track);
+    await setBlurOn(blurWanted);
+    setLocal('video', blurTrack ?? camTrack);
   } catch (e) {
     mediaError('鏡頭', e);
   } finally {
@@ -271,6 +290,12 @@ export async function setCam(on) {
   }
 }
 
+const micConstraints = () => {
+  const id = localStorage.getItem('micId');
+  return { audio: id ? { deviceId: { ideal: id } } : true };
+};
+
+/** 開麥克風；已經開著時再呼叫一次＝換成目前選的麥克風 */
 export async function setMic(on) {
   remember('mic', on);
   if (!on) {
@@ -281,11 +306,13 @@ export async function setMic(on) {
   }
   micBtn.disabled = true;
   try {
-    const track = (await navigator.mediaDevices.getUserMedia({ audio: true })).getAudioTracks()[0];
+    const track = (await navigator.mediaDevices.getUserMedia(micConstraints())).getAudioTracks()[0];
     if (!socket) return track.stop();
+    const old = micTrack;
     micTrack = track;
     track.addEventListener('ended', () => { if (micTrack === track) setMic(false); });
     setLocal('audio', track);
+    old?.stop();
   } catch (e) {
     mediaError('麥克風', e);
   } finally {
@@ -295,4 +322,106 @@ export async function setMic(on) {
 
 camBtn.addEventListener('click', () => { setCam(!local.video); camBtn.blur(); });
 micBtn.addEventListener('click', () => { setMic(!local.audio); micBtn.blur(); });
-document.addEventListener('camera-stopped', () => { if (local.video) setCam(false); }); // 手勢改用影片檔，攝影機被關掉
+document.addEventListener('camera-stopped', () => { if (camTrack) setCam(false); }); // 手勢改用影片檔，攝影機被關掉
+document.addEventListener('camera-switched', ({ detail: track }) => { // 換了鏡頭
+  if (!camTrack) return;
+  camTrack = track;
+  watchCam(track);
+  if (!blurTrack) setLocal('video', track);
+});
+
+// --- 背景模糊（第 5 段）：用人像分割把背景糊掉再送出；選擇記在 localStorage ---
+let blurWanted = localStorage.getItem('blur') === '1';
+const blurBox = $('blur-toggle');
+blurBox.checked = blurWanted;
+
+/** 只在鏡頭開著時真的跑分割 */
+async function setBlurOn(on) {
+  if (on && camTrack && !blurTrack) {
+    try {
+      blurTrack = await startBlur();
+    } catch (e) {
+      statusEl.textContent = `背景模糊無法啟動：${e.message}`;
+      blurWanted = blurBox.checked = false;
+      return;
+    }
+    if (!camTrack) setBlurOn(false); // 載入模型期間鏡頭被關了
+  } else if ((!on || !camTrack) && blurTrack) {
+    stopBlur();
+    blurTrack = null;
+  }
+}
+blurBox.addEventListener('change', async () => {
+  blurWanted = blurBox.checked;
+  localStorage.setItem('blur', blurWanted ? '1' : '0');
+  await setBlurOn(blurWanted);
+  if (camTrack) setLocal('video', blurTrack ?? camTrack);
+});
+
+// --- 選擇鏡頭、麥克風（第 5 段）---
+const camSelect = $('cam-select'), micSelect = $('mic-select');
+async function fillDevices() {
+  const list = await navigator.mediaDevices?.enumerateDevices() ?? [];
+  for (const [sel, kind, key, name, track] of [[camSelect, 'videoinput', 'camId', '鏡頭', camTrack], [micSelect, 'audioinput', 'micId', '麥克風', micTrack]]) {
+    const devs = list.filter((d) => d.kind === kind && d.deviceId); // 還沒授權時 deviceId 是空的
+    sel.replaceChildren(...devs.map((d, i) => new Option(d.label || `${name} ${i + 1}`, d.deviceId)));
+    if (!devs.length) sel.append(new Option(`（先開一次${name}才看得到清單）`, ''));
+    sel.value = track?.getSettings().deviceId ?? localStorage.getItem(key) ?? devs[0]?.deviceId ?? '';
+  }
+}
+$('settings-menu').addEventListener('toggle', (e) => { if (e.newState === 'open') fillDevices(); });
+camSelect.addEventListener('change', () => {
+  if (camSelect.value) switchCamera(camSelect.value).catch((e) => mediaError('鏡頭', e));
+});
+micSelect.addEventListener('change', () => {
+  if (!micSelect.value) return;
+  localStorage.setItem('micId', micSelect.value);
+  if (micTrack) setMic(true);
+});
+
+// --- 分享螢幕（第 5 段）：同時只有一個人分享，其他人的投影片區改顯示分享的畫面 ---
+const screenName = $('screen-name'), screenBox = $('screen-share');
+
+/** 伺服器通知誰在分享（null = 沒人）；被別人接手時停止自己的分享 */
+export function setScreenOwner(id) {
+  screenOwner = id;
+  if (id !== selfId && local.screen) stopScreen();
+  for (const t of tiles.values()) updateTile(t);
+  updateScreen();
+}
+
+function updateScreen() {
+  const t = screenOwner !== selfId && tiles.get(screenOwner);
+  const stream = (t && t.screen) || null;
+  if (screenView.srcObject !== stream) screenView.srcObject = stream;
+  screenBox.hidden = !stream;
+  screenName.textContent = stream ? `${t.peer.name} 正在分享螢幕` : '';
+  if (stream) screenView.play().catch(() => {});
+  screenBtn.setAttribute('aria-pressed', String(Boolean(local.screen)));
+}
+
+async function startScreen() {
+  try {
+    const track = (await navigator.mediaDevices.getDisplayMedia({ video: true, audio: false })).getVideoTracks()[0];
+    if (!socket) return track.stop();
+    track.contentHint = 'detail'; // 文字清楚優先於流暢
+    track.addEventListener('ended', () => { if (local.screen === track) stopScreen(); }); // 按了瀏覽器的「停止分享」
+    setLocal('screen', track);
+    socket.emit('screen', { on: true });
+  } catch (e) {
+    if (e.name !== 'NotAllowedError') mediaError('分享螢幕', e); // 使用者按取消不算錯誤
+  }
+  updateScreen();
+}
+
+function stopScreen() {
+  const track = local.screen;
+  if (!track) return;
+  setLocal('screen', null);
+  track.stop();
+  socket?.emit('screen', { on: false });
+  updateScreen();
+}
+
+screenBtn.hidden = !navigator.mediaDevices?.getDisplayMedia; // 手機瀏覽器不支援
+screenBtn.addEventListener('click', () => { (local.screen ? stopScreen() : startScreen()); screenBtn.blur(); });

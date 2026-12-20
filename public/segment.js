@@ -43,6 +43,31 @@ const sendInfo = () => ({ layout: P.layout, opacity: P.opacity });
 const recvMask = document.createElement('canvas'), recvCtx = recvMask.getContext('2d', { willReadFrequently: true });
 let remote = null; // { video, layout, opacity }：要顯示的別人的人像
 let remoteLoop = false;
+// 背景模糊（第 5 段）：同一個分割遮罩，背景模糊、人清楚，畫到 blurCanvas 當作視訊格子送出的畫面
+const blurCanvas = document.createElement('canvas'), bctx = blurCanvas.getContext('2d');
+const personCanvas = document.createElement('canvas'), pcx = personCanvas.getContext('2d');
+let blurTrack = null;
+const BLUR_PX = 14;
+
+async function loadSegmenter() {
+  if (segmenter) return;
+  statusEl.textContent = '載入人像模型…';
+  segmenter = await createSegmenter();
+  statusEl.textContent = '';
+}
+
+/** 分割狀態歸零（人像、背景模糊都沒在跑時才需要） */
+function initSeg() {
+  for (const c of [segIn, maskCanvas, rawCanvas]) { c.width = P.segWidth; c.height = P.segHeight; }
+  maskImg = mctx.createImageData(P.segWidth, P.segHeight);
+  rawImg = rctx.createImageData(P.segWidth, P.segHeight);
+  const n = P.segWidth * P.segHeight;
+  rawMask = new Float32Array(n); procMask = new Float32Array(n); prevMask = null; tmpMask = new Float32Array(n);
+  hasMask = false;
+  lastTs = -1;
+  lastSegAt = 0;
+  perf.segFps = 0;
+}
 
 async function createSegmenter() {
   const fileset = await FilesetResolver.forVisionTasks('/mediapipe/wasm');
@@ -66,12 +91,8 @@ export async function startPortrait() {
   toggleBtn.setAttribute('aria-pressed', 'true');
   layoutSel.value = P.layout;
   try {
-    if (!segmenter) {
-      statusEl.textContent = '載入人像模型…';
-      segmenter = await createSegmenter();
-    }
+    await loadSegmenter();
     await useCamera('portrait', true);
-    statusEl.textContent = '';
   } catch (e) {
     starting = false;
     toggleBtn.setAttribute('aria-pressed', 'false');
@@ -80,15 +101,7 @@ export async function startPortrait() {
     return;
   }
   starting = false;
-  for (const c of [segIn, maskCanvas, rawCanvas]) { c.width = P.segWidth; c.height = P.segHeight; }
-  maskImg = mctx.createImageData(P.segWidth, P.segHeight);
-  rawImg = rctx.createImageData(P.segWidth, P.segHeight);
-  const n = P.segWidth * P.segHeight;
-  rawMask = new Float32Array(n); procMask = new Float32Array(n); prevMask = null; tmpMask = new Float32Array(n);
-  hasMask = false;
-  lastTs = -1;
-  lastSegAt = 0;
-  perf.segFps = 0;
+  if (!blurTrack) initSeg();
   on = true;
   perf.on = true;
   out.hidden = false;
@@ -110,6 +123,43 @@ export function stopPortrait() {
   sendTrack?.stop();
   sendTrack = null;
   showRemote();
+}
+
+/** 開始背景模糊，回傳要送出的視訊 track（rtc.js 呼叫） */
+export async function startBlur() {
+  if (blurTrack) return blurTrack;
+  await loadSegmenter();
+  await useCamera('blur', true);
+  if (blurTrack) return blurTrack; // 等待期間已經開好
+  if (!on) initSeg();
+  blurTrack = blurCanvas.captureStream().getVideoTracks()[0];
+  return blurTrack;
+}
+
+export function stopBlur() {
+  if (!blurTrack) return;
+  blurTrack.stop();
+  blurTrack = null;
+  useCamera('blur', false);
+}
+
+/** 背景模糊的畫面：整張模糊（稍微放大，邊緣才不會糊出黑邊），再把人疊回去；還沒有遮罩時整張都是模糊的 */
+function drawBlur(video) {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w || !h) return;
+  if (blurCanvas.width !== w || blurCanvas.height !== h) {
+    blurCanvas.width = personCanvas.width = w;
+    blurCanvas.height = personCanvas.height = h;
+  }
+  bctx.filter = `blur(${BLUR_PX}px)`;
+  bctx.drawImage(video, -w * 0.05, -h * 0.05, w * 1.1, h * 1.1);
+  bctx.filter = 'none';
+  if (!hasMask) return;
+  pcx.globalCompositeOperation = 'copy';
+  pcx.drawImage(video, 0, 0, w, h);
+  pcx.globalCompositeOperation = 'destination-in';
+  pcx.drawImage(...finalMask(), 0, 0, w, h);
+  bctx.drawImage(personCanvas, 0, 0);
 }
 
 /** 拼接要送出的畫面（不鏡像，收到的人自己鏡像） */
@@ -334,8 +384,10 @@ export function setOpacity(v) {
 }
 
 document.addEventListener('camera-frame', ({ detail }) => {
-  if (!on) return;
+  if (!on && !blurTrack) return;
   if (detail.segment) segment(detail.video, detail.t);
+  if (blurTrack) drawBlur(detail.video);
+  if (!on) return;
   composite(detail.video);
   drawSend(detail.video);
 });

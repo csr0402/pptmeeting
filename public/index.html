@@ -19,6 +19,7 @@
       <button id="meeting-copy">🔗 複製連結</button>
       <button id="cam-toggle" aria-pressed="false" title="開／關自己的鏡頭">📷 鏡頭</button>
       <button id="mic-toggle" aria-pressed="false" title="開／關自己的麥克風">🎙 麥克風</button>
+      <button id="screen-toggle" aria-pressed="false" title="分享螢幕或視窗">🖥 分享</button>
       <button id="hand-toggle" aria-pressed="false" title="舉手">✋ 舉手</button>
       <button id="react-toggle" popovertarget="react-menu" title="表情反應">😀</button>
       <button id="people-toggle" aria-pressed="false" title="參與者">👥</button>
@@ -26,6 +27,12 @@
       <button id="meeting-leave" class="danger">離開</button>
     </div>
     <div id="react-menu" popover></div>
+    <button id="settings-toggle" popovertarget="settings-menu" title="鏡頭、麥克風、背景模糊">⚙</button>
+    <div id="settings-menu" popover>
+      <label>鏡頭 <select id="cam-select"></select></label>
+      <label>麥克風 <select id="mic-select"></select></label>
+      <label class="check"><input type="checkbox" id="blur-toggle"> 背景模糊（視訊格子）</label>
+    </div>
     <span id="status" role="status"></span>
     <span class="spacer"></span>
     <div class="group tools">
@@ -61,6 +68,7 @@
       <div id="pointer" hidden></div>
     </div>
     <div id="black" hidden></div>
+    <div id="screen-share" hidden><video id="screen-view" autoplay playsinline muted></video><span id="screen-name"></span></div>
     <div id="mode-menu" hidden>
       <div data-mode="normal">普通</div>
       <div data-mode="annotate">✏ 批註</div>

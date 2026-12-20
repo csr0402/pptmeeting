@@ -101,7 +101,7 @@ let source = 'camera'; // 'camera' 或影片檔名
 let starting = false;
 
 // --- 共用攝影機：手勢與人像用同一個 video 元素與串流，任一方需要就開，都不需要才關 ---
-const owners = new Set(); // 'gesture' | 'portrait' | 'call'
+const owners = new Set(); // 'gesture' | 'portrait' | 'blur' | 'call'
 let opening = null; // 正在開啟中的 Promise：同時有兩方要用時只開一次
 let camLoop = false;
 let frameNo = 0;
@@ -110,11 +110,15 @@ function openCamera() {
   return opening ??= startCamera().finally(() => { opening = null; });
 }
 
+/** 使用者在「⚙ 裝置」選的鏡頭（localStorage camId），沒選過就用前鏡頭 */
+const cameraConstraints = () => {
+  const id = localStorage.getItem('camId');
+  return { video: { width: CONFIG.camera.width, height: CONFIG.camera.height, ...(id ? { deviceId: { ideal: id } } : { facingMode: 'user' }) }, audio: false };
+};
+
 async function startCamera() {
   if (video.srcObject) return;
-  const stream = await navigator.mediaDevices.getUserMedia({
-    video: { width: CONFIG.camera.width, height: CONFIG.camera.height, facingMode: 'user' }, audio: false,
-  });
+  const stream = await navigator.mediaDevices.getUserMedia(cameraConstraints());
   if (!owners.size) { // 等待授權時要用的人都關掉了
     stream.getTracks().forEach((t) => t.stop());
     throw new Error('已取消');
@@ -129,6 +133,19 @@ function closeCamera() {
   camLoop = false;
   video.srcObject?.getTracks().forEach((t) => t.stop());
   video.srcObject = null;
+}
+
+/** 換鏡頭：攝影機開著就換成新的串流，手勢、人像、背景模糊直接沿用；rtc.js 收到 camera-switched 換掉送出的畫面 */
+export async function switchCamera(deviceId) {
+  localStorage.setItem('camId', deviceId);
+  if (!video.srcObject || opening) return;
+  const stream = await navigator.mediaDevices.getUserMedia(cameraConstraints());
+  if (!video.srcObject) { stream.getTracks().forEach((t) => t.stop()); return; } // 換的途中攝影機被關了
+  const old = video.srcObject;
+  video.srcObject = stream;
+  await video.play();
+  old.getTracks().forEach((t) => t.stop());
+  document.dispatchEvent(new CustomEvent('camera-switched', { detail: stream.getVideoTracks()[0] }));
 }
 
 /** 人像模組借用攝影機：on=true 回傳 video 元素（失敗會丟錯） */
@@ -202,7 +219,7 @@ export async function startGesture(file) {
 function onCameraFrame(now) {
   if (!camLoop) return;
   frameNo++;
-  const portrait = owners.has('portrait');
+  const portrait = owners.has('portrait') || owners.has('blur'); // 兩者都要跑人像分割
   const alt = running && portrait && CONFIG.portrait.alternateFrames;
   if (running && source === 'camera' && (!alt || frameNo % 2 === 0)) processFrame(now, null);
   if (portrait) {

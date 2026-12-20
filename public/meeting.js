@@ -4,7 +4,9 @@ import {
   state, loadDeck, goToPage, setVideoState, setPointer, setBlack, isBlack, setReadOnly, resendVideos,
 } from './player.js';
 import { addInk, clearInk, loadInk, getInk, setMode } from './annotate.js';
-import { enter, addPeer, removePeer, setPeerState, setPresenter, onSignal, leaveCall, setCam, setMic, wanted } from './rtc.js';
+import {
+  enter, addPeer, removePeer, setPeerState, setPresenter, setScreenOwner, onSignal, leaveCall, setCam, setMic, wanted,
+} from './rtc.js';
 import { stopGesture } from './gesture.js';
 import { stopPortrait } from './segment.js';
 import { attachPanel } from './panel.js';
@@ -68,6 +70,7 @@ function connect() {
     enter({ socket, self, peers: s.peers, ice: s.iceServers });
     peers.set(socket.id, self);
     applyPresenter(s.presenter ?? null);
+    setScreenOwner(s.screen ?? null);
     if (!mediaStarted) { // 斷線重連時沿用原本的鏡頭與麥克風
       mediaStarted = true;
       if (wanted('cam')) setCam(true);
@@ -102,6 +105,11 @@ function connect() {
     notify(peerId === socket.id ? '你現在是主講者，可以翻頁、用雷射筆和批註' : p ? `${p.name} 成為主講者` : '主持人收回了操控權');
   });
   socket.on('signal', onSignal);
+  socket.on('screen', ({ peerId }) => {
+    setScreenOwner(peerId);
+    const p = peers.get(peerId);
+    if (p && peerId !== socket.id) notify(`${p.name} 開始分享螢幕`);
+  });
 
   socket.on('deck-loaded', ({ deckId }) => {
     Object.assign(room, { deckId, page: 1 });
