@@ -2,3 +2,4 @@ node_modules/
 decks/
 claude-code-prompt*.md
 .claude/
+tools/ngrok-domain.txt

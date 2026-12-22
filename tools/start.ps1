@@ -35,22 +35,47 @@ try {
     }
   }
 
-  # 3. cloudflared 通道（沒裝就只開本機網址）
+  # 3. 對外通道：有 ngrok 用 ngrok 固定網址（幾秒就好）；沒有才用 cloudflared 免帳號通道
+  $url = $null
+  $ngrok = (Get-Command ngrok -ErrorAction SilentlyContinue).Source
+  if (-not $ngrok -and (Test-Path "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ngrok.exe")) { $ngrok = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ngrok.exe" }
+  if ($ngrok) {
+    $domainFile = Join-Path $PSScriptRoot 'ngrok-domain.txt'
+    if (-not (Test-Path $domainFile)) {
+      $d = Read-Host '第一次使用 ngrok：貼上你在 ngrok 後台 Domains 領到的固定網址（例如 xxx.ngrok-free.app）'
+      Set-Content $domainFile ($d.Trim() -replace '^https?://', '' -replace '/.*$', '') -Encoding ascii
+    }
+    $domain = (Get-Content $domainFile -Raw).Trim()
+    Write-Host "建立 ngrok 通道（$domain）…"
+    $tunnel = Start-Process $ngrok -ArgumentList 'http', "--url=https://$domain", "$port", '--log', 'stdout' `
+      -NoNewWindow -PassThru -RedirectStandardOutput "$logDir\ngrok.log" -RedirectStandardError "$logDir\ngrok-err.log"
+    $procs += $tunnel
+    for ($i = 0; $i -lt 60 -and -not $url -and -not $tunnel.HasExited; $i++) { # 最多 30 秒
+      Start-Sleep -Milliseconds 500
+      try { $url = ((Invoke-RestMethod http://127.0.0.1:4040/api/tunnels -TimeoutSec 2).tunnels | Where-Object public_url -like 'https://*' | Select-Object -First 1).public_url } catch {}
+    }
+    if ($url) { $url += '/' }
+    else {
+      Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
+      Write-Host "ngrok 沒有啟動成功（authtoken 沒設定、網址打錯、或同一個網址已在別處使用中），改試 Cloudflare。記錄在 $logDir\ngrok.log" -ForegroundColor Yellow
+    }
+  }
   $cf = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
   if (-not $cf -and (Test-Path "${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe")) { $cf = "${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe" }
-  if (-not $cf) {
+  if ($url) { }
+  elseif (-not $cf) {
     Write-Host '沒有安裝 cloudflared，只能在這台電腦使用。要讓別台電腦加入，請安裝：winget install --source winget Cloudflare.cloudflared' -ForegroundColor Yellow
     $url = "http://localhost:$port/"
   } else {
     $env:GODEBUG = 'netdns=go' # Windows 名稱解析偶爾卡住，改用 Go 內建的
     $url = $null
-    for ($try = 1; -not $url -and $try -le 3; $try++) {
+    for ($try = 1; -not $url -and $try -le 1; $try++) { # 只試一次，整段控制在 30 秒內
       Write-Host "建立通道中…（第 $try 次）"
       $log = "$logDir\cloudflared-$try.log"
       $tunnel = Start-Process $cf -ArgumentList 'tunnel', '--url', "http://127.0.0.1:$port", '--metrics', '127.0.0.1:0' `
         -NoNewWindow -PassThru -RedirectStandardError $log -RedirectStandardOutput "$log.out"
       $procs += $tunnel
-      for ($i = 0; $i -lt 90 -and -not $tunnel.HasExited; $i++) { # 最多等 45 秒
+      for ($i = 0; $i -lt 30 -and -not $tunnel.HasExited; $i++) { # 最多等 15 秒
         Start-Sleep -Milliseconds 500
         $text = Get-Content $log -Raw -ErrorAction SilentlyContinue
         $found = [regex]::Match("$text", 'https://[a-z0-9-]+\.trycloudflare\.com')
@@ -60,21 +85,20 @@ try {
       # 問 1.1.1.1 而不是本機 DNS，本機才不會先快取到「不存在」
       if ($url) {
         $host_ = ([uri]$url).Host
-        # 實測有時要好幾分鐘才生效，換新網址只會重新排隊，所以就等這一個
         $ok = $false; $start = Get-Date
-        while (-not $ok -and ((Get-Date) - $start).TotalSeconds -lt 300) {
+        while (-not $ok -and ((Get-Date) - $start).TotalSeconds -lt 15) {
           try { $ok = [bool](Resolve-DnsName $host_ -Server 1.1.1.1 -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object IPAddress) }
-          catch { Write-Host -NoNewline "`r等待網址生效…已等 $([int]((Get-Date) - $start).TotalSeconds) 秒（最多 5 分鐘，Cloudflare 有時比較慢）"; Start-Sleep -Seconds 3 }
+          catch { Write-Host -NoNewline "`r等待網址生效…已等 $([int]((Get-Date) - $start).TotalSeconds) 秒（最多 15 秒）"; Start-Sleep -Seconds 1 }
         }
         Write-Host ''
-        if (-not $ok) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue; break } # 等 5 分鐘還不行就是 Cloudflare 不穩，不再重試
+        if (-not $ok) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue; break } # Cloudflare 免帳號通道有時要好幾分鐘才生效，不等了，改開本機
       }
       if (-not $url) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue }
     }
     if ($url -and -not $ok) { $url = $null }
     if (-not $url) {
       $lan = (Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Dhcp -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
-      Write-Host "`nCloudflare 通道暫時不能用（可能是網路擋住，或 Cloudflare 那邊不穩），請過幾分鐘再試，或換手機熱點。記錄在 $logDir" -ForegroundColor Red
+      Write-Host "`nCloudflare 通道沒有在時間內生效（免帳號通道有時很慢），先開本機網址。要穩定對外連線請改用 ngrok（見 README）。記錄在 $logDir" -ForegroundColor Red
       Write-Host "先在同一個 Wi-Fi 測試：這台開 http://localhost:$port/ 建立會議，手機開 http://${lan}:$port/?room=會議代碼（手機只能看，不能開鏡頭）" -ForegroundColor Yellow
       $url = "http://localhost:$port/"
     }

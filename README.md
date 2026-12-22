@@ -3,7 +3,15 @@
 規格書：[docs/SDD.md](docs/SDD.md)
 
 ## 一鍵啟動（Windows）
-在專案資料夾按兩下 **`啟動會議.cmd`**：自動安裝套件（第一次）、開伺服器、建立 cloudflared 通道，用通道網址打開瀏覽器（這個網址是講者自己用的，不要傳給別人）。會議結束後在黑色視窗按 Enter 或直接關掉，伺服器和通道會一起關閉。沒裝 cloudflared 時只開本機網址。
+在專案資料夾按兩下 **`啟動會議.cmd`**：自動安裝套件（第一次）、開伺服器、建立對外通道，用通道網址打開瀏覽器（這個網址是講者自己用的，不要傳給別人）。會議結束後在黑色視窗按 Enter 或直接關掉，伺服器和通道會一起關閉。沒裝 cloudflared 時只開本機網址。
+
+對外通道優先用 **ngrok 固定網址**（約 3 秒就好，網址每次都一樣）；沒裝 ngrok 才用 cloudflared 免帳號通道（有時要好幾分鐘才生效，超過 30 秒就改開本機網址）。設定 ngrok（只要一次）：
+1. 到 ngrok.com 註冊免費帳號，在後台 **Domains** 領一個免費固定網址（xxx.ngrok-free.app）。
+2. `winget install ngrok.ngrok`，裝完重開終端機。
+3. `ngrok config add-authtoken <後台 Your Authtoken 頁的 token>`
+4. 按兩下 `啟動會議.cmd`，第一次會問固定網址，存在 `tools/ngrok-domain.txt`（不進 git）。
+
+ngrok 免費版第一次開網址會出現提醒頁，按 **Visit Site** 即可。
 
 ## Windows 安裝與執行
 
