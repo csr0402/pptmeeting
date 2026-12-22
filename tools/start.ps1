@@ -24,7 +24,7 @@ try {
   $logDir = Join-Path $env:TEMP 'pptmeeting'
   New-Item -ItemType Directory -Force $logDir | Out-Null
   if (Test-Port) {
-    Write-Host "伺服器已經在 $port 執行，直接沿用"
+    Write-Host "伺服器已經在 $port 執行，直接沿用（如果是另一個啟動視窗開的，那個視窗關掉伺服器就會停）" -ForegroundColor Yellow
   } else {
     Write-Host '啟動伺服器…'
     $procs += Start-Process node -ArgumentList 'server.js' -NoNewWindow -PassThru `
@@ -56,10 +56,28 @@ try {
         $found = [regex]::Match("$text", 'https://[a-z0-9-]+\.trycloudflare\.com')
         if ($found.Success -and "$text" -match 'Registered tunnel connection') { $url = $found.Value + '/'; break }
       }
+      # 等 Cloudflare 把新網址的 DNS 發佈出去才開瀏覽器；太早開，瀏覽器會記住「找不到」一陣子。
+      # 問 1.1.1.1 而不是本機 DNS，本機才不會先快取到「不存在」
+      if ($url) {
+        $host_ = ([uri]$url).Host
+        # 實測有時要好幾分鐘才生效，換新網址只會重新排隊，所以就等這一個
+        $ok = $false; $start = Get-Date
+        while (-not $ok -and ((Get-Date) - $start).TotalSeconds -lt 300) {
+          try { $ok = [bool](Resolve-DnsName $host_ -Server 1.1.1.1 -DnsOnly -QuickTimeout -ErrorAction Stop | Where-Object IPAddress) }
+          catch { Write-Host -NoNewline "`r等待網址生效…已等 $([int]((Get-Date) - $start).TotalSeconds) 秒（最多 5 分鐘，Cloudflare 有時比較慢）"; Start-Sleep -Seconds 3 }
+        }
+        Write-Host ''
+        if (-not $ok) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue; break } # 等 5 分鐘還不行就是 Cloudflare 不穩，不再重試
+      }
       if (-not $url) { Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue }
     }
-    if (-not $url) { Exit-WithMessage "通道建立失敗（可能是網路擋住），可以換手機熱點再試。記錄在 $logDir" }
-    Start-Sleep -Seconds 2 # 新網址剛建立時要一下子才連得到
+    if ($url -and -not $ok) { $url = $null }
+    if (-not $url) {
+      $lan = (Get-NetIPAddress -AddressFamily IPv4 -PrefixOrigin Dhcp -ErrorAction SilentlyContinue | Select-Object -First 1).IPAddress
+      Write-Host "`nCloudflare 通道暫時不能用（可能是網路擋住，或 Cloudflare 那邊不穩），請過幾分鐘再試，或換手機熱點。記錄在 $logDir" -ForegroundColor Red
+      Write-Host "先在同一個 Wi-Fi 測試：這台開 http://localhost:$port/ 建立會議，手機開 http://${lan}:$port/?room=會議代碼（手機只能看，不能開鏡頭）" -ForegroundColor Yellow
+      $url = "http://localhost:$port/"
+    }
   }
 
   # 4. 開瀏覽器
