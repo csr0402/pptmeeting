@@ -37,6 +37,7 @@ try {
 
   # 3. 對外通道：有 ngrok 用 ngrok 固定網址（幾秒就好）；沒有才用 cloudflared 免帳號通道
   $url = $null
+  $env:GODEBUG = 'netdns=go' # ngrok、cloudflared 都是 Go 程式，Windows 名稱解析偶爾卡住，改用 Go 內建的
   $ngrok = (Get-Command ngrok -ErrorAction SilentlyContinue).Source
   if (-not $ngrok -and (Test-Path "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ngrok.exe")) { $ngrok = "$env:LOCALAPPDATA\Microsoft\WinGet\Links\ngrok.exe" }
   if ($ngrok) {
@@ -57,7 +58,10 @@ try {
     if ($url) { $url += '/' }
     else {
       Stop-Process -Id $tunnel.Id -Force -ErrorAction SilentlyContinue
-      Write-Host "ngrok 沒有啟動成功（authtoken 沒設定、網址打錯、或同一個網址已在別處使用中），改試 Cloudflare。記錄在 $logDir\ngrok.log" -ForegroundColor Yellow
+      $why = (Get-Content "$logDir\ngrok-err.log", "$logDir\ngrok.log" -ErrorAction SilentlyContinue | Select-String 'ERROR:  \S|lvl=eror' | Select-Object -First 1).Line
+      Write-Host "ngrok 沒有啟動成功，改試 Cloudflare。原因：$why" -ForegroundColor Yellow
+      if ($why -match 'too old') { Write-Host '  → ngrok 版本太舊，請在 PowerShell 執行：ngrok update' -ForegroundColor Yellow }
+      elseif ($why -match 'certificate') { Write-Host '  → 防毒軟體（例如 Avast）攔截了 ngrok 的連線，請把 ngrok.exe 加入例外' -ForegroundColor Yellow }
     }
   }
   $cf = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
@@ -67,7 +71,6 @@ try {
     Write-Host '沒有安裝 cloudflared，只能在這台電腦使用。要讓別台電腦加入，請安裝：winget install --source winget Cloudflare.cloudflared' -ForegroundColor Yellow
     $url = "http://localhost:$port/"
   } else {
-    $env:GODEBUG = 'netdns=go' # Windows 名稱解析偶爾卡住，改用 Go 內建的
     $url = $null
     for ($try = 1; -not $url -and $try -le 1; $try++) { # 只試一次，整段控制在 30 秒內
       Write-Host "建立通道中…（第 $try 次）"
