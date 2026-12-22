@@ -5,8 +5,8 @@
 // 在原始畫面中手是往左移，x 變小 → next。
 
 /** 模式選單的選項，由左到右（畫面上也照這個順序排） */
-export const MENU = ['normal', 'annotate', 'clear'];
-const MENU_ACTION = { normal: 'modeNormal', annotate: 'modeAnnotate', clear: 'clearInk' };
+export const MENU = ['normal', 'annotate', 'highlight', 'clear'];
+const MENU_ACTION = { normal: 'modeNormal', annotate: 'modeAnnotate', highlight: 'modeHighlight', clear: 'clearInk' };
 
 /** cfg 傳 CONFIG 物件本身，每幀現讀，執行中改值立即生效 */
 export function createRules(cfg) {
@@ -69,7 +69,7 @@ export function createRules(cfg) {
   /**
    * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
    * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'portrait'
-   *       | 'menuOpen' | 'menuLeft' | 'menuRight' | 'menuClose' | 'modeNormal' | 'modeAnnotate' | 'clearInk' | null
+   *       | 'menuOpen' | 'menuLeft' | 'menuRight' | 'menuClose' | 'modeNormal' | 'modeAnnotate' | 'modeHighlight' | 'clearInk' | null
    * pointing：是否顯示雷射筆／畫筆（解鎖且確認為 Pointing_Up）
    * menu：模式選單開著時 { choice }，否則 null。選單開著時傾斜＝游標左右移一格、握拳＝確認，不會翻頁或切換人像
    */

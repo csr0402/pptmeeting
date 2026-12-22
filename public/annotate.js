@@ -1,5 +1,5 @@
-// 批註模式：在投影片上用畫筆標記。
-// 手勢：比 ✌ 叫出模式選單（普通｜批註｜清除），傾斜移游標、握拳確認（規則在 gesture-rules.js）；
+// 批註模式：在投影片上用畫筆標記；螢光筆模式：半透明粗筆（tool: 'hl'），疊在字上還看得到字。
+// 手勢：比 ✌ 叫出模式選單（普通｜批註｜螢光筆｜清除），傾斜移游標、握拳確認（規則在 gesture-rules.js）；
 //       批註模式下食指指向（Pointing_Up）就是下筆，換手勢或放下手就提筆。
 // 滑鼠：批註模式下直接在投影片上拖曳。每頁的筆跡各自保留（只存在記憶體，重新整理就沒了）。
 import { MENU } from './gesture-rules.js';
@@ -7,12 +7,14 @@ import { state } from './player.js';
 
 const $ = (id) => document.getElementById(id);
 const pageEl = $('page'), ink = $('ink'), ctx = ink.getContext('2d');
-const toggleBtn = $('annotate-toggle'), clearBtn = $('ink-clear'), menuEl = $('mode-menu');
+const toggleBtn = $('annotate-toggle'), hlBtn = $('highlight-toggle'), clearBtn = $('ink-clear'), menuEl = $('mode-menu');
 
 const PEN = { color: '#ff1744', width: 0.006 }; // 線寬：投影片高度的比例
+const HL = { color: '#ffeb3b', width: 0.035, alpha: 0.4 }; // 半透明：淺色、深色投影片上都看得到，字也透得出來
+const drawing = () => mode === 'annotate' || mode === 'highlight';
 
 let mode = 'normal';
-const strokes = new Map(); // `${deckId}:${page}` → [{ pts: [[x, y], ...] }]，座標是投影片的 0～1 比例
+const strokes = new Map(); // `${deckId}:${page}` → [{ pts: [[x, y], ...], tool? }]，座標是投影片的 0～1 比例；tool 'hl' = 螢光筆
 let current = null;         // 正在畫的那一筆
 
 const key = (deckId = state.deckId, page = state.page) => `${deckId}:${page}`;
@@ -25,12 +27,14 @@ function redraw() {
   for (const s of strokes.get(key()) ?? []) drawStroke(s, 0);
 }
 
-/** 從第 from 點開始畫（新增點時只補畫最後一段） */
+/** 從第 from 點開始畫（新增點時只補畫最後一段）。螢光筆是半透明，分段補畫接縫會變深，所以整頁重畫 */
 function drawStroke(s, from) {
-  const W = ink.width, H = ink.height, p = s.pts;
-  ctx.strokeStyle = PEN.color;
-  ctx.fillStyle = PEN.color;
-  ctx.lineWidth = PEN.width * H;
+  if (s.tool === 'hl' && from > 0) { redraw(); return; }
+  const W = ink.width, H = ink.height, p = s.pts, pen = s.tool === 'hl' ? HL : PEN;
+  ctx.globalAlpha = pen.alpha ?? 1;
+  ctx.strokeStyle = pen.color;
+  ctx.fillStyle = pen.color;
+  ctx.lineWidth = pen.width * H;
   ctx.lineCap = ctx.lineJoin = 'round';
   if (p.length === 1) { // 單點：畫一個圓點
     ctx.beginPath();
@@ -45,25 +49,27 @@ function drawStroke(s, from) {
 }
 
 function penMove(x, y) {
-  if (mode !== 'annotate') return;
+  if (!drawing()) return;
   const start = !current;
+  const tool = mode === 'highlight' ? 'hl' : undefined;
   if (start) {
-    current = { pts: [[x, y]] };
+    current = tool ? { pts: [[x, y]], tool } : { pts: [[x, y]] };
     strokesAt(key()).push(current);
     drawStroke(current, 0);
   } else {
     current.pts.push([x, y]);
     drawStroke(current, current.pts.length - 1);
   }
-  document.dispatchEvent(new CustomEvent('ink-change', { detail: { page: state.page, start, pts: [[x, y]] } }));
+  document.dispatchEvent(new CustomEvent('ink-change', { detail: { page: state.page, start, pts: [[x, y]], ...(start && tool ? { tool } : {}) } }));
 }
 const penUp = () => { current = null; };
 
 export function setMode(m) {
   mode = m;
   penUp();
-  document.body.classList.toggle('annotating', m === 'annotate');
+  document.body.classList.toggle('annotating', drawing());
   toggleBtn.setAttribute('aria-pressed', String(m === 'annotate'));
+  hlBtn.setAttribute('aria-pressed', String(m === 'highlight'));
 }
 
 export function clearInk() {
@@ -75,9 +81,9 @@ export function clearInk() {
 
 // --- 會議同步（meeting.js）---
 /** 收到講者的筆跡：start = 新的一筆，否則接在最後一筆後面 */
-export function addInk(deckId, { page, start, pts }) {
+export function addInk(deckId, { page, start, pts, tool }) {
   const list = strokesAt(key(deckId, page));
-  if (start || !list.length) list.push({ pts: [] });
+  if (start || !list.length) list.push(tool === 'hl' ? { pts: [], tool } : { pts: [] });
   const s = list.at(-1), from = s.pts.length;
   for (const p of pts) s.pts.push(p);
   if (key(deckId, page) === key()) drawStroke(s, from);
@@ -91,10 +97,10 @@ export function loadInk(deckId, ink) {
   redraw();
 }
 
-/** 某份簡報的所有筆跡 [{ page, pts }] */
+/** 某份簡報的所有筆跡 [{ page, pts, tool? }] */
 export function getInk(deckId) {
   return [...strokes].filter(([k]) => k.startsWith(`${deckId}:`))
-    .flatMap(([k, list]) => list.map(({ pts }) => ({ page: Number(k.split(':')[1]), pts })));
+    .flatMap(([k, list]) => list.map(({ pts, tool }) => ({ page: Number(k.split(':')[1]), pts, ...(tool ? { tool } : {}) })));
 }
 
 // --- 手勢 ---
@@ -102,6 +108,7 @@ document.addEventListener('gesture-pointer', ({ detail }) => (detail ? penMove(d
 document.addEventListener('gesture-action', ({ detail: { action } }) => {
   if (action === 'modeNormal') setMode('normal');
   else if (action === 'modeAnnotate') setMode('annotate');
+  else if (action === 'modeHighlight') setMode('highlight');
   else if (action === 'clearInk') clearInk();
 });
 
@@ -124,7 +131,7 @@ function toPage(e) {
   return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height];
 }
 ink.addEventListener('pointerdown', (e) => {
-  if (mode !== 'annotate' || e.button !== 0) return;
+  if (!drawing() || e.button !== 0) return;
   ink.setPointerCapture(e.pointerId);
   penMove(...toPage(e));
 });
@@ -138,9 +145,11 @@ new ResizeObserver(redraw).observe(pageEl);
 
 // --- 工具列與鍵盤 ---
 toggleBtn.addEventListener('click', () => { setMode(mode === 'annotate' ? 'normal' : 'annotate'); toggleBtn.blur(); });
+hlBtn.addEventListener('click', () => { setMode(mode === 'highlight' ? 'normal' : 'highlight'); hlBtn.blur(); });
 clearBtn.addEventListener('click', () => { clearInk(); clearBtn.blur(); });
 document.addEventListener('keydown', (e) => {
   if (e.target.matches?.('input, select, textarea') || e.ctrlKey || e.altKey || e.metaKey) return;
   if (e.key === 'a' || e.key === 'A') setMode(mode === 'annotate' ? 'normal' : 'annotate');
+  else if (e.key === 'h' || e.key === 'H') setMode(mode === 'highlight' ? 'normal' : 'highlight');
   else if (e.key === 'c' || e.key === 'C') clearInk();
 });

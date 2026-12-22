@@ -46,7 +46,7 @@ export const CONFIG = {
                                 //（揮動時手掌會轉向、信心值掉，規格書的「手掌張開才判斷」實測太難觸發）
   swipeMinHorizontal: 2,        // 水平位移至少是垂直位移的幾倍，擋掉斜向放下手臂
 
-  // 模式選單：比 ✌（Victory）叫出「普通｜批註｜清除」，傾斜移游標、握拳確認（public/annotate.js）
+  // 模式選單：比 ✌（Victory）叫出「普通｜批註｜螢光筆｜清除」，傾斜移游標、握拳確認（public/annotate.js）
   menuEnabled: true,
   menuTimeoutMs: 6000,          // 選單幾毫秒沒操作自動關閉
 

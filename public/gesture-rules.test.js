@@ -237,13 +237,15 @@ test('選單開著時傾斜只移游標不翻頁，到底停住；確認後選�
   assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['next'], '選單關了，傾斜恢復翻頁');
 });
 
-test('往右兩格＝清除；選單開著不能揮手翻頁、不切換鎖定', () => {
+test('往右一格＝螢光筆、兩格＝清除；選單開著不能揮手翻頁、不切換鎖定', () => {
   const { r, clock } = unlocked();
   feed(r, clock, { n: 10, gesture: 'Victory' });
   pass(clock);
   assert.deepEqual(feed(r, clock, { n: 60 }), [], '舉手掌 2 秒不會鎖定');
   assert.deepEqual(feed(r, clock, { n: 8, x0: 0.8, x1: 0.3 }), [], '揮手不翻頁');
-  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['menuRight']);
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['menuRight']); // → 螢光筆
+  feed(r, clock, { n: 5, tilt: 0 }); pass(clock);
+  assert.deepEqual(feed(r, clock, { n: 10, tilt: 45 }), ['menuRight']); // → 清除
   pass(clock);
   assert.deepEqual(feed(r, clock, { n: 10, gesture: 'Closed_Fist' }), ['clearInk']);
 });

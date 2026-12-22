@@ -205,7 +205,7 @@ function pushLocalState() {
   send('slide-change', { page: state.page, source: 'key' });
   send('black', { on: isBlack() });
   send('ink-clear', null);
-  for (const { page, pts } of getInk(state.deckId)) send('ink', { page, start: true, pts });
+  for (const s of getInk(state.deckId)) send('ink', { ...s, start: true });
   resendVideos();
 }
 
