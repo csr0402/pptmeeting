@@ -47,7 +47,7 @@ try {
     }
     $domain = (Get-Content $domainFile -Raw).Trim()
     Write-Host "建立 ngrok 通道（$domain）…"
-    $tunnel = Start-Process $ngrok -ArgumentList 'http', "--url=https://$domain", "$port", '--log', 'stdout' `
+    $tunnel = Start-Process $ngrok -ArgumentList 'http', "--domain=$domain", "$port", '--log', 'stdout' `
       -NoNewWindow -PassThru -RedirectStandardOutput "$logDir\ngrok.log" -RedirectStandardError "$logDir\ngrok-err.log"
     $procs += $tunnel
     for ($i = 0; $i -lt 60 -and -not $url -and -not $tunnel.HasExited; $i++) { # 最多 30 秒
