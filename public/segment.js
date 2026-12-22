@@ -395,6 +395,8 @@ document.addEventListener('remote-portrait', ({ detail }) => { remote = detail; 
 document.addEventListener('camera-stopped', stopPortrait); // 手勢改用影片檔時攝影機被關掉
 
 toggleBtn.addEventListener('click', () => (on ? stopPortrait() : startPortrait()));
+// 握拳手勢 → 人像開／關（同按按鈕；非操控者的按鈕是停用的，手勢也只在操控者這端跑）
+document.addEventListener('gesture-action', ({ detail: { action } }) => { if (action === 'portrait' && !toggleBtn.disabled) toggleBtn.click(); });
 layoutSel.addEventListener('change', () => { setLayout(layoutSel.value); layoutSel.blur(); }); // blur：方向鍵留給翻頁
 opacityIn.addEventListener('input', () => setOpacity(opacityIn.value / 100));
 opacityIn.addEventListener('change', () => opacityIn.blur());

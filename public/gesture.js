@@ -328,7 +328,8 @@ function handTilt(hand) {
 }
 
 /**
- * 骨架判斷「只有食指伸直」：食指指尖離手腕比第二關節遠，中指、無名指、小指的指尖比第二關節近（彎起來）。
+ * 骨架判斷「只有食指伸直」：食指指尖離手腕比第二關節遠，中指、無名指、小指的指尖比第二關節近（彎起來），
+ * 拇指收著（拇指尖離中指根部 < 0.7 個手掌長；比「食指＋拇指」時拇指張開，不算指著）。
  * 不看分類器信心值，手指朝哪個方向都算（Pointing_Up 只認往上指）。z 一起算，手指朝鏡頭時也比較準。
  */
 function indexOnly(hand) {
@@ -336,7 +337,8 @@ function indexOnly(hand) {
   const d = (a, b) => Math.hypot((hand[a].x - hand[b].x) * aspect, hand[a].y - hand[b].y, (hand[a].z - hand[b].z) * aspect);
   const extended = d(0, 8) > d(0, 6) * 1.15;
   const curled = [[12, 10], [16, 14], [20, 18]].every(([tip, pip]) => d(0, tip) < d(0, pip) * 1.05);
-  return extended && curled;
+  const thumbIn = d(4, 9) < d(0, 9) * 0.7; // ponytail: 固定比例，實測拇指收著仍被擋掉就調大
+  return extended && curled && thumbIn;
 }
 
 function draw(hand) {
@@ -372,7 +374,7 @@ function showLock(locked) {
   cam.classList.toggle('locked', locked);
 }
 
-const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', blackout: '⬛ 黑屏切換',
+const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', portrait: '👤 人像切換',
   menuOpen: '✌ 模式選單', menuLeft: '◀', menuRight: '▶', menuClose: '選單關閉', modeNormal: '普通模式', modeAnnotate: '✏ 批註模式', clearInk: '🧽 清除筆跡' };
 let flashTimer;
 function flash(action) {

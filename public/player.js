@@ -338,7 +338,6 @@ export function setBlack(on) {
 document.addEventListener('gesture-action', ({ detail: { action } }) => {
   if (action === 'next') goToPage(state.page + 1, 'gesture');
   else if (action === 'prev') goToPage(state.page - 1, 'gesture');
-  else if (action === 'blackout') setBlack(blackEl.hidden);
 });
 document.addEventListener('gesture-pointer', ({ detail }) => setPointer(detail));
 

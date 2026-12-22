@@ -68,10 +68,10 @@ export function createRules(cfg) {
 
   /**
    * @returns {{ action: string|null, locked: boolean, stable: string|null, holdProgress: number }}
-   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'blackout'
+   * action：'next' | 'prev' | 'unlock' | 'lock' | 'autoLock' | 'portrait'
    *       | 'menuOpen' | 'menuLeft' | 'menuRight' | 'menuClose' | 'modeNormal' | 'modeAnnotate' | 'clearInk' | null
    * pointing：是否顯示雷射筆／畫筆（解鎖且確認為 Pointing_Up）
-   * menu：模式選單開著時 { choice }，否則 null。選單開著時傾斜＝游標左右移一格、握拳＝確認，不會翻頁或黑屏
+   * menu：模式選單開著時 { choice }，否則 null。選單開著時傾斜＝游標左右移一格、握拳＝確認，不會翻頁或切換人像
    */
   function update({ t, gesture, score, wrist, tilt = 0, pose = false }) {
     let action = null;
@@ -108,13 +108,13 @@ export function createRules(cfg) {
       if (s.menu) { s.menu = null; action = act('menuClose', t); }
       else { s.menu = { choice: MENU[1], lastAt: t }; action = act('menuOpen', t); } // 游標從中間開始
     }
-    // 握拳：選單開著 → 確認選擇；否則 → 黑屏切換（FR-15）。要先放開才能再觸發
+    // 握拳：選單開著 → 確認選擇；否則 → 人像開／關（FR-15）。要先放開才能再觸發
     if (ready && !action && became('Closed_Fist')) {
       if (s.menu) {
         action = act(MENU_ACTION[s.menu.choice], t);
         s.menu = null;
       } else {
-        action = act('blackout', t);
+        action = act('portrait', t);
       }
     }
     // 食指指向 → 雷射筆、畫筆（FR-12、25）；指著的時候算「有動作」，不會自動鎖回。

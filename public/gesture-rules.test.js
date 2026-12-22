@@ -115,7 +115,7 @@ test('傾斜翻頁：鎖定時不動作；明確握拳不算；傾角不夠不�
   const r = createRules(CFG), clock = { t: 0 };
   assert.deepEqual(feed(r, clock, { n: 30, tilt: 45 }), [], '鎖定中');
   const u = unlocked();
-  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 45, gesture: 'Closed_Fist' }), ['blackout'], '握拳傾斜：只黑屏、不翻頁');
+  assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 45, gesture: 'Closed_Fist' }), ['portrait'], '握拳傾斜：只切人像、不翻頁');
   feed(u.r, u.clock, { n: 5, hand: false });
   assert.deepEqual(feed(u.r, u.clock, { n: 30, tilt: 25 }), [], '只傾 25°');
 });
@@ -134,10 +134,10 @@ test('握拳黑屏：握一次觸發一次，放開再握才會再觸發；鎖�
   const r = createRules(CFG), c = { t: 0 };
   assert.deepEqual(feed(r, c, { n: 30, gesture: 'Closed_Fist' }), [], '鎖定中');
   const { r: u, clock } = unlocked();
-  assert.deepEqual(feed(u, clock, { n: 60, gesture: 'Closed_Fist' }), ['blackout'], '握 2 秒只觸發一次');
+  assert.deepEqual(feed(u, clock, { n: 60, gesture: 'Closed_Fist' }), ['portrait'], '握 2 秒只觸發一次');
   feed(u, clock, { n: 5, hand: false });
   clock.t += 1000;
-  assert.deepEqual(feed(u, clock, { n: 10, gesture: 'Closed_Fist' }), ['blackout'], '放開再握');
+  assert.deepEqual(feed(u, clock, { n: 10, gesture: 'Closed_Fist' }), ['portrait'], '放開再握');
   feed(u, clock, { n: 5, hand: false });
   clock.t += 1000;
   assert.deepEqual(feed(u, clock, { n: 10, gesture: 'Closed_Fist', score: 0.6 }), []);
