@@ -296,8 +296,11 @@ function processFrame(t, mediaTime) {
   };
   const { action, locked, stable, holdProgress, swipe, pointing, menu } = rules.update(frame);
   Object.assign(frame, { action, locked, stable, menu });
-  if (!pointing) updatePointer(null);
-  else if (frame.indexTip) updatePointer(frame.indexTip); // 指著但這一幀沒偵測到手：停在原地，不提筆
+  // 批註、螢光筆模式下手沒比 1 也顯示雷射點（pen: false，不下筆），先看到指尖在哪再下筆
+  const hover = !pointing && frame.indexTip && document.body.classList.contains('annotating');
+  if (pointing) { if (frame.indexTip) updatePointer(frame.indexTip, true); } // 指著但這一幀沒偵測到手：停在原地，不提筆
+  else if (hover) updatePointer(frame.indexTip, false);
+  else updatePointer(null);
 
   draw(shown);
   label.textContent = frame.gesture
@@ -349,8 +352,9 @@ function draw(hand) {
 }
 
 // 雷射筆：食指指尖 → 投影片 0～1 座標，平滑後以最多 pointerMaxHz 發出 gesture-pointer（null = 隱藏）
-let pointer = null, lastPointerSent = 0;
-function updatePointer(tip) {
+let pointer = null, lastPointerSent = 0, lastPen = true;
+/** pen：這個點要不要下筆（批註、螢光筆模式才有作用）；false 只顯示雷射點 */
+function updatePointer(tip, pen = true) {
   const now = performance.now();
   if (!tip) {
     if (pointer) document.dispatchEvent(new CustomEvent('gesture-pointer', { detail: null }));
@@ -365,9 +369,10 @@ function updatePointer(tip) {
     : { x: clamp((1 - tip.x - x0) / (x1 - x0)), y: clamp((tip.y - y0) / (y1 - y0)) }; // 1 - x：鏡像，手往右點往右
   const k = pointer ? CONFIG.pointerSmoothing : 0;
   pointer = { x: pointer ? pointer.x * k + target.x * (1 - k) : target.x, y: pointer ? pointer.y * k + target.y * (1 - k) : target.y };
-  if (now - lastPointerSent < 1000 / CONFIG.pointerMaxHz) return;
+  if (now - lastPointerSent < 1000 / CONFIG.pointerMaxHz && pen === lastPen) return; // 下筆／提筆馬上送，不等節流
   lastPointerSent = now;
-  document.dispatchEvent(new CustomEvent('gesture-pointer', { detail: { ...pointer } }));
+  lastPen = pen;
+  document.dispatchEvent(new CustomEvent('gesture-pointer', { detail: { ...pointer, pen } }));
 }
 
 function showLock(locked) {
@@ -375,7 +380,7 @@ function showLock(locked) {
 }
 
 const ACTION_TEXT = { next: '下一頁 ▶', prev: '◀ 上一頁', unlock: '🔓 已解鎖', lock: '🔒 已鎖定', autoLock: '🔒 自動鎖定', portrait: '👤 人像切換',
-  menuOpen: '✌ 模式選單', menuLeft: '◀', menuRight: '▶', menuClose: '選單關閉', modeNormal: '普通模式', modeAnnotate: '✏ 批註模式', clearInk: '🧽 清除筆跡' };
+  menuOpen: '✌ 模式選單', menuLeft: '◀', menuRight: '▶', menuClose: '選單關閉', modeNormal: '普通模式', modeAnnotate: '✏ 批註模式', modeHighlight: '🖍 螢光筆模式', clearInk: '🧽 清除筆跡' };
 let flashTimer;
 function flash(action) {
   actionEl.textContent = ACTION_TEXT[action] ?? action;

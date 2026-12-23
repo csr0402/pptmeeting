@@ -104,7 +104,8 @@ export function getInk(deckId) {
 }
 
 // --- 手勢 ---
-document.addEventListener('gesture-pointer', ({ detail }) => (detail ? penMove(detail.x, detail.y) : penUp()));
+// pen: false = 手沒比 1，只顯示雷射點、不下筆
+document.addEventListener('gesture-pointer', ({ detail }) => (detail?.pen !== false && detail ? penMove(detail.x, detail.y) : penUp()));
 document.addEventListener('gesture-action', ({ detail: { action } }) => {
   if (action === 'modeNormal') setMode('normal');
   else if (action === 'modeAnnotate') setMode('annotate');
